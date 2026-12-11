@@ -54,6 +54,8 @@ def main() -> None:
             manual.append(s)
             continue
         missing = [e for e in NEEDS.get(method, []) if not os.environ.get(e)]
+        if method == "kaggle" and os.environ.get("KAGGLE_API_TOKEN"):
+            missing = []  # new-style Kaggle API token replaces the legacy username + key
         if missing:
             skipped.append((sid, missing))
             continue

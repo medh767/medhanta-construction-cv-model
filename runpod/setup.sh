@@ -8,8 +8,7 @@
 # then `chmod 600 /workspace/.env`. Lines like:
 #   GITHUB_TOKEN=...        (fine-grained token, read access to the private repo)
 #   ROBOFLOW_API_KEY=...
-#   KAGGLE_USERNAME=...
-#   KAGGLE_KEY=...
+#   KAGGLE_API_TOKEN=...    (Kaggle > Settings > API Tokens > Generate New Token)
 #   HF_TOKEN=...            (optional)
 # This script never prints them.
 #

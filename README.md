@@ -65,7 +65,7 @@ or in git:
 |---|---|---|
 | `GITHUB_TOKEN` | cloning this private repo on the pod | GitHub > Settings > Developer settings > Fine-grained token (read-only, this repo) |
 | `ROBOFLOW_API_KEY` | Roboflow Universe sets (harness, footwear, earmuffs, gloves ...) | app.roboflow.com > Settings > API Keys |
-| `KAGGLE_USERNAME`, `KAGGLE_KEY` | Kaggle sets | kaggle.com > Settings > API > Create New Token |
+| `KAGGLE_API_TOKEN` (or legacy `KAGGLE_USERNAME` + `KAGGLE_KEY`) | Kaggle sets | kaggle.com > Settings > API Tokens > Generate New Token |
 | `HF_TOKEN` | optional (no gated sets) | huggingface.co > Settings > Access Tokens |
 
 The list of things the owner must download by hand (Mendeley sets, own photos) is in

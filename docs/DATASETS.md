@@ -89,8 +89,9 @@ on the command line (see README):
 
 1. **Roboflow:** sign up at https://app.roboflow.com, then Settings > API Keys >
    copy the *Private API Key*. Set `ROBOFLOW_API_KEY=...`.
-2. **Kaggle:** sign up at https://www.kaggle.com, then Settings > API > *Create New
-   Token*. Set `KAGGLE_USERNAME=...` and `KAGGLE_KEY=...`.
+2. **Kaggle:** sign up at https://www.kaggle.com, then Settings > API Tokens >
+   *Generate New Token*. Set `KAGGLE_API_TOKEN=...` (the legacy pair
+   `KAGGLE_USERNAME` + `KAGGLE_KEY` from kaggle.json also works).
 3. Hugging Face: not needed (none of our HF sets are gated). Set `HF_TOKEN` only to
    avoid rate limits.
 
