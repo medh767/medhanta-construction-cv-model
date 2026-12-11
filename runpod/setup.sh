@@ -32,7 +32,7 @@ echo "== system packages"
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq git p7zip-full unzip libgl1 libglib2.0-0 >/dev/null
+  apt-get install -y -qq git p7zip-full libarchive-tools unzip libgl1 libglib2.0-0 >/dev/null
   apt-get install -y -qq unrar >/dev/null 2>&1 || apt-get install -y -qq unrar-free >/dev/null 2>&1 || true
 fi
 

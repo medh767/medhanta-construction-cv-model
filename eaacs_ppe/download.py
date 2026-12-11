@@ -41,13 +41,24 @@ def extract(archive: Path, dest: Path, remove: bool = True) -> None:
             _safe_members(t.getnames(), dest)
             t.extractall(dest, filter="data")
     elif name.endswith((".rar", ".7z")):
-        tool = shutil.which("7z") or shutil.which("unrar")
-        if tool is None:
-            raise SystemExit("need 7z (apt install p7zip-full) or unrar to extract " + archive.name)
-        if tool.endswith("7z"):
-            subprocess.run([tool, "x", "-y", f"-o{dest}", str(archive)], check=True)
+        # Ubuntu's 7z has no RAR codec, so try every tool we know until one works:
+        # unrar (multiverse), bsdtar (libarchive-tools: RAR4/RAR5 + 7z), then 7z.
+        tries = []
+        if shutil.which("unrar") and name.endswith(".rar"):
+            tries.append(["unrar", "x", "-o+", str(archive), str(dest) + "/"])
+        if shutil.which("bsdtar"):
+            tries.append(["bsdtar", "-xf", str(archive), "-C", str(dest)])
+        if shutil.which("7z"):
+            tries.append(["7z", "x", "-y", f"-o{dest}", str(archive)])
+        if not tries:
+            raise SystemExit("need bsdtar (apt install libarchive-tools), unrar or 7z to extract " + archive.name)
+        for i, cmd in enumerate(tries):
+            if subprocess.run(cmd).returncode == 0:
+                break
+            print(f"  {cmd[0]} could not extract {archive.name}"
+                  + ("; trying the next tool" if i + 1 < len(tries) else ""))
         else:
-            subprocess.run([tool, "x", "-o+", str(archive), str(dest) + "/"], check=True)
+            raise SystemExit(f"could not extract {archive.name} with {', '.join(c[0] for c in tries)}")
     else:
         return
     if remove:

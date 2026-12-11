@@ -165,7 +165,7 @@ sources:
     download: {method: url, urls: ["https://dataverse.harvard.edu/api/access/datafile/3344658"], filenames: ["Hardhat.rar"]}
     needs_account: false
     reachable_here: yes (API 200, file 303 -> S3, range GET 206)
-    notes: Superset of Kaggle andrewmvd/hard-hat-detection (5,000). Needs 7z/unrar. Many small head boxes (good for CCTV).
+    notes: Superset of Kaggle andrewmvd/hard-hat-detection (5,000). RAR4 with Windows paths: Ubuntu 7z cannot open it; bsdtar (libarchive-tools) can (tested 11 Dec 2026, 14,126 files). Many small head boxes (good for CCTV).
 
   - id: shel5k
     name: SHEL5K (Hard-hat 5k relabelled with extended labels, UAE University)
