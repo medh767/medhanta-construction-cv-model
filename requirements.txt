@@ -2,7 +2,7 @@
 # torch / torchvision come from the image; rfdetr pulls a compatible version if missing.
 
 # Stage A detector
-rfdetr>=1.13,<2              # Apache-2.0 (Nano..Large only; do NOT install rfdetr[plus] for the product)
+rfdetr[train,loggers]>=1.13,<2 # Apache-2.0 (Nano..Large only; do NOT install rfdetr[plus] for the product)
 supervision>=0.33            # MIT   (Detections, InferenceSlicer = SAHI-style tiling)
 ensemble-boxes>=1.0.11       # MIT   (Weighted Boxes Fusion)
 
