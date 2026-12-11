@@ -1,0 +1,34 @@
+# Python >= 3.10. On RunPod use a PyTorch template image (torch + CUDA preinstalled).
+# torch / torchvision come from the image; rfdetr pulls a compatible version if missing.
+
+# Stage A detector
+rfdetr>=1.13,<2              # Apache-2.0 (Nano..Large only; do NOT install rfdetr[plus] for the product)
+supervision>=0.33            # MIT   (Detections, InferenceSlicer = SAHI-style tiling)
+ensemble-boxes>=1.0.11       # MIT   (Weighted Boxes Fusion)
+
+# Stage B pose (ONNX, no mmcv)
+rtmlib>=0.0.16               # Apache-2.0 (RTMDet + RTMPose)
+onnxruntime-gpu>=1.20        # use `onnxruntime` instead on a CPU machine
+
+# Stage C crop classifiers
+timm>=1.0.15                 # Apache-2.0
+huggingface_hub>=0.26        # weights + model-card licence check + HF dataset download
+
+# Tracking
+trackers>=2.7                # Apache-2.0 (ByteTrackTracker)
+
+# Data
+pycocotools>=2.0.8
+imagehash>=4.3               # perceptual hash for near-duplicate removal
+opencv-python-headless>=4.10
+pillow>=10
+pyyaml>=6
+requests>=2.31
+numpy>=1.26
+tqdm>=4.66
+roboflow>=1.1                # Roboflow Universe downloads (needs ROBOFLOW_API_KEY)
+kaggle>=1.7                  # Kaggle downloads (needs KAGGLE_USERNAME / KAGGLE_KEY)
+gdown>=5.2                   # Google Drive downloads (trial sets)
+
+# Logging
+tensorboard>=2.17

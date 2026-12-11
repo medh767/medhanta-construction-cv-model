@@ -1,0 +1,12 @@
+Copyright (c) 2026 eAACS. All rights reserved.
+
+This source code and its documentation are proprietary and confidential.
+No part of it may be copied, modified, distributed, sublicensed or used,
+in whole or in part, without prior written permission from eAACS.
+
+Third-party components keep their own licences (see README "Licences"):
+RF-DETR, D-FINE/DEIM, rtmlib/RTMPose/RTMDet, timm, supervision, trackers
+(Apache-2.0); ensemble-boxes, ByteTrack algorithm, EVA-02 weights (MIT);
+datasets under the licences listed in configs/sources.yaml.
+
+[Placeholder: replace with the final licence text from eAACS's lawyer.]

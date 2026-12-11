@@ -1,0 +1,745 @@
+# Candidate public datasets, checked 11 Dec 2026 (see docs/DATASETS.md for the table).
+#
+# Fields
+#   use                product = may go into the commercial model
+#                      trial   = research / comparison only (licence NC, missing or unclear)
+#                      no      = do not use
+#   commercial_use_ok  true only when the licence was READ on the page / LICENSE file and allows it.
+#                      "unverified" = page could not be read from the server; the owner must open it,
+#                      check the licence, then set true/false. Converter treats anything but true as "no".
+#   licence_short      value for the image `licence` field: CC-BY-4.0 / CC0 / CC-BY-NC-SA / MIT / other
+#   source_group       value for the image `source` field (plan section 5)
+#   labels             our categories this source labels EXHAUSTIVELY (every instance boxed).
+#                      Classes not listed are "unknown" in its images -> pseudo_label.py fills them.
+#   class_map          raw name -> our name / hint:<item>:<status> / drop (overrides classes.yaml default_mapping)
+#   format             coco / yolo / voc / fiftyone (what convert_to_coco.py reads after download)
+#   download.method    hf / roboflow / kaggle / url / gdrive / manual
+#   needs_account      the owner's account or API key is needed to download
+#   reachable_here     result of the probe from the demo server (HEAD / API / small sample)
+#
+# Image provenance warning: most Roboflow / HF / Kaggle sets are re-uploads of web images. The
+# CC licence covers the labels as published, not always the photos. Keep `SOURCE.json` with the
+# data and credit every source (README "Licences"). Own Indian site photos remain essential.
+
+sources:
+
+  # ------------------------------------------------------------------ PRODUCT candidates
+  - id: ultralytics_construction_ppe
+    name: Ultralytics Construction-PPE (Nov 2026 version)
+    url: https://docs.ultralytics.com/datasets/detect/construction-ppe/
+    licence: CC BY 4.0 (LICENSE.txt + README inside the zip; the old pre-Nov-2026 1,416-image version was AGPL-3.0)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [helmet, gloves, vest, boots, goggles, Person, no_helmet, no_goggle, no_gloves, no_boots, forklift, no_vest]
+    class_map: {boots: safety_shoes, no_boots: improper_footwear, goggles: eye_protection, no_goggle: "hint:eye:not_worn",
+                no_gloves: "hint:gloves:not_worn", no_vest: "hint:vest:not_worn", Person: person, forklift: drop}
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, gloves, person]
+    missing: [harness, ear_protection, mask]
+    images: 1000
+    boxes: 14863
+    size: 648 MB
+    format: yolo
+    download: {method: url, urls: ["https://github.com/ultralytics/assets/releases/download/v0.0.0/construction-ppe.zip"]}
+    needs_account: false
+    reachable_here: yes (HEAD 302->200, 647,666,037 bytes, Last-Modified 2026-11-03)
+    notes: Partly AI-generated images. Credit "Ultralytics Construction-PPE Dataset, Ultralytics, CC BY 4.0". no_boots = not safety boots (approx. improper_footwear).
+
+  - id: hf_keremberke_hardhat
+    name: Hard Hats (Roboflow hard-hats-fhbh5 v2), HF mirror keremberke/hard-hat-detection
+    url: https://huggingface.co/datasets/keremberke/hard-hat-detection
+    licence: CC BY 4.0 (dataset card + README.roboflow.txt)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [hardhat, no-hardhat]
+    class_map: {}
+    labels: [helmet, no_helmet]
+    missing: [safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: 19745
+    size: 1.12 GB
+    format: coco
+    download: {method: hf, repo: keremberke/hard-hat-detection, allow: ["data/train.zip", "data/valid.zip", "data/test.zip", "README*"]}
+    needs_account: false
+    reachable_here: yes (HF API 200, valid-mini sample fetched)
+    notes: Largest open helmet / no-helmet set. Resized to 640x640. Roboflow original universe.roboflow.com/roboflow-universe-projects/hard-hats-fhbh5
+
+  - id: hf_keremberke_ppe
+    name: PPEs (Roboflow ppes-kaxsi v7), HF mirror keremberke/protective-equipment-detection
+    url: https://huggingface.co/datasets/keremberke/protective-equipment-detection
+    licence: CC BY 4.0 (README.roboflow.txt)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [glove, goggles, helmet, mask, no_glove, no_goggles, no_helmet, no_mask, no_shoes, shoes]
+    class_map: {glove: gloves, no_glove: "hint:gloves:not_worn", goggles: eye_protection, no_goggles: "hint:eye:not_worn",
+                no_mask: "hint:mask:not_worn", shoes: safety_shoes, no_shoes: improper_footwear}
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, eye_protection, mask, gloves]
+    missing: [vest, harness, ear_protection, person]
+    images: 11978
+    size: 2.27 GB
+    format: coco
+    download: {method: hf, repo: keremberke/protective-equipment-detection, allow: ["data/train.zip", "data/valid.zip", "data/test.zip", "README*"]}
+    needs_account: false
+    reachable_here: yes (valid-mini.zip 380 KB fetched; COCO json + jpg)
+    notes: Only open set with both shoes/no_shoes and glove/no_glove. Industrial/mixed scenes. Class imbalance.
+
+  - id: hf_keremberke_css
+    name: Construction Site Safety v1 (Roboflow), HF mirror keremberke/construction-safety-object-detection
+    url: https://huggingface.co/datasets/keremberke/construction-safety-object-detection
+    licence: CC BY 4.0 (dataset card + README.dataset.txt)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: roboflow_css
+    raw_classes: [barricade, dumpster, excavators, gloves, hardhat, mask, no-hardhat, no-mask, no-safety vest, person,
+                  safety net, safety shoes, safety vest, dump truck, mini-van, truck, wheel loader]
+    class_map: {safety shoes: safety_shoes}
+    labels: [helmet, no_helmet, vest, mask, gloves, safety_shoes, person]
+    missing: [improper_footwear, harness, eye_protection, ear_protection]
+    images: 398
+    size: 28 MB
+    format: coco
+    download: {method: hf, repo: keremberke/construction-safety-object-detection, allow: ["data/train.zip", "data/valid.zip", "data/test.zip", "README*"]}
+    needs_account: false
+    reachable_here: yes (HF API 200)
+    notes: Small; includes YouTube frames and images cloned from other Universe projects (README).
+
+  - id: roboflow_css
+    name: Construction Site Safety (Roboflow Universe, latest version)
+    url: https://universe.roboflow.com/roboflow-universe-projects/construction-site-safety
+    licence: CC BY 4.0 (per HF mirror of v1; latest-version page not readable from the server)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: roboflow_css
+    raw_classes: [Hardhat, Mask, NO-Hardhat, NO-Mask, NO-Safety Vest, Person, Safety Cone, Safety Vest, machinery, vehicle]
+    class_map: {}
+    labels: [helmet, no_helmet, vest, mask, person]
+    missing: [safety_shoes, improper_footwear, harness, eye_protection, ear_protection, gloves]
+    images: "about 2,800 (unverified)"
+    size: "about 200 MB"
+    format: coco
+    download: {method: roboflow, workspace: roboflow-universe-projects, project: construction-site-safety, version: latest}
+    needs_account: true
+    reachable_here: no (Universe pages 403 to automated fetch; API needs key)
+    notes: Same data also on Kaggle (kaggle_css_snehilsanyal, CC BY 4.0). Use one of the two.
+
+  - id: kaggle_css_snehilsanyal
+    name: Construction Site Safety Image Dataset Roboflow (Kaggle copy)
+    url: https://www.kaggle.com/datasets/snehilsanyal/construction-site-safety-image-dataset-roboflow
+    licence: CC BY 4.0 (Kaggle metadata)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: "no"   # duplicate of roboflow_css; switch to product if the owner has Kaggle but not Roboflow
+    source_group: roboflow_css
+    raw_classes: [Hardhat, Mask, NO-Hardhat, NO-Mask, NO-Safety Vest, Person, Safety Cone, Safety Vest, machinery, vehicle]
+    class_map: {}
+    labels: [helmet, no_helmet, vest, mask, person]
+    missing: [safety_shoes, improper_footwear, harness, eye_protection, ear_protection, gloves]
+    images: "about 2,800 (unverified)"
+    size: 206 MB
+    format: yolo
+    download: {method: kaggle, slug: snehilsanyal/construction-site-safety-image-dataset-roboflow}
+    needs_account: true
+    reachable_here: "no (kaggle.com 404 to plain curl; metadata readable)"
+
+  - id: hard_hat_workers
+    name: Hard Hat Workers (Northeastern Univ. China, 2019), Harvard Dataverse original
+    url: https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/7CBGOS
+    licence: CC0 1.0 (Dataverse API)
+    licence_short: CC0
+    commercial_use_ok: true
+    use: product
+    source_group: kaggle_helmet
+    raw_classes: [helmet, head, person]
+    class_map: {head: no_helmet}
+    labels: [helmet, no_helmet]   # person boxes are incomplete in this set
+    missing: [safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: 7035
+    size: 268 MB (rar)
+    format: voc
+    download: {method: url, urls: ["https://dataverse.harvard.edu/api/access/datafile/3344658"], filenames: ["Hardhat.rar"]}
+    needs_account: false
+    reachable_here: yes (API 200, file 303 -> S3, range GET 206)
+    notes: Superset of Kaggle andrewmvd/hard-hat-detection (5,000). Needs 7z/unrar. Many small head boxes (good for CCTV).
+
+  - id: shel5k
+    name: SHEL5K (Hard-hat 5k relabelled with extended labels, UAE University)
+    url: https://data.mendeley.com/datasets/9rcv8mm682/4
+    licence: CC BY 4.0 (Mendeley API)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: kaggle_helmet
+    raw_classes: [helmet, head_with_helmet, person_with_helmet, head, person_no_helmet, face]
+    class_map: {head_with_helmet: drop, person_with_helmet: person, person_no_helmet: person, head: no_helmet, face: drop}
+    labels: [helmet, no_helmet, person]
+    missing: [safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves]
+    images: 5000
+    size: 1.33 GB
+    format: voc
+    download: {method: manual, page: "https://data.mendeley.com/datasets/9rcv8mm682/4"}
+    needs_account: false
+    reachable_here: "metadata yes; files 403 (Cloudflare check) -> browser 'Download All'"
+    notes: Same 5,000 images as Kaggle andrewmvd (subset of Hard Hat Workers) with better labels; dedupe keeps one copy (more labelled classes wins).
+
+  - id: hf_hb1204_ppe
+    name: PPE_Detection (Roboflow himanshu-bharati/ppe_dectection-dtt4q v4), HF HB1204/PPE_Detection
+    url: https://huggingface.co/datasets/HB1204/PPE_Detection
+    licence: CC BY 4.0 (card, data.yaml)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [Boots, Gloves, Goggles, Hardhat, NO-Gloves, NO-Goggles, NO-Hardhat, NO-Safety Vest, None, Person, Safety Vest]
+    class_map: {Boots: safety_shoes, NO-Gloves: "hint:gloves:not_worn", NO-Goggles: "hint:eye:not_worn", None: drop}
+    labels: [helmet, no_helmet, safety_shoes, vest, eye_protection, gloves, person]
+    missing: [improper_footwear, harness, ear_protection, mask]
+    images: 3086
+    size: 130 MB
+    format: yolo
+    download: {method: hf, repo: HB1204/PPE_Detection}
+    needs_account: false
+    reachable_here: yes (HF API 200)
+
+  - id: hf_vikasaarna_ppe
+    name: Construction PPE (Roboflow constructionsite/ppe-fruwx v5), HF vikasaarna/roboflow-construction-ppe-fruwx
+    url: https://huggingface.co/datasets/vikasaarna/roboflow-construction-ppe-fruwx
+    licence: MIT (card, data.yaml, README.dataset.txt)
+    licence_short: MIT
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [boots, helmet, helmet on, no boots, no helmet, no vest, person, vest]
+    class_map: {boots: safety_shoes, helmet on: helmet, no boots: improper_footwear, no helmet: no_helmet, no vest: "hint:vest:not_worn"}
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, person]
+    missing: [harness, eye_protection, ear_protection, mask, gloves]
+    images: 4460
+    size: 289 MB
+    format: yolo
+    download: {method: hf, repo: vikasaarna/roboflow-construction-ppe-fruwx}
+    needs_account: false
+    reachable_here: yes (HF API 200)
+
+  - id: hf_vincent_ppe
+    name: ppe-detection (Roboflow vincentspace/ppe-detection-1-cniwr v2), HF VincentGOURBIN/ppe-detection
+    url: https://huggingface.co/datasets/VincentGOURBIN/ppe-detection
+    licence: CC BY 4.0 (card, data.yaml)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [helmet, no-helmet, no-vest, person, vest]
+    class_map: {}
+    labels: [helmet, no_helmet, vest, person]
+    missing: [safety_shoes, improper_footwear, harness, eye_protection, ear_protection, mask, gloves]
+    images: 3712
+    size: 174 MB
+    format: yolo
+    download: {method: hf, repo: VincentGOURBIN/ppe-detection}
+    needs_account: false
+    reachable_here: yes (HF API 200)
+    notes: Includes 3x Roboflow augmentation; all copies of one photo share a site_id, so they stay in one split.
+
+  - id: kaggle_ndomalau_ppe
+    name: Personal-Protective-Equipment (PPE) Dataset (Kaggle ndomalau)
+    url: https://www.kaggle.com/datasets/ndomalau/personal-protective-equipment-ppe-dataset
+    licence: CC BY 4.0 (Kaggle metadata)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [helmet, no_helmet, no_vest, person, vest]
+    class_map: {}
+    labels: [helmet, no_helmet, vest, person]
+    missing: [safety_shoes, improper_footwear, harness, eye_protection, ear_protection, mask, gloves]
+    images: 4060
+    size: 238 MB
+    format: yolo
+    download: {method: kaggle, slug: ndomalau/personal-protective-equipment-ppe-dataset}
+    needs_account: true
+    reachable_here: "no (kaggle.com 404 to plain curl)"
+
+  - id: mendeley_ppe_5class
+    name: PPE Detection Dataset (5-Class) for Construction Safety Monitoring (Mendeley 2025)
+    url: https://data.mendeley.com/datasets/8vf7z6v5sb/1
+    licence: CC BY 4.0 (Mendeley API)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: unverified (5 classes; data.yaml not readable from the server)
+    class_map: {}
+    labels: []   # fill after download from data.yaml (likely helmet, no_helmet, vest, person)
+    missing: unverified
+    images: 2586
+    size: 209 MB
+    format: yolo
+    download: {method: manual, page: "https://data.mendeley.com/datasets/8vf7z6v5sb/1"}
+    needs_account: false
+    reachable_here: "metadata yes; files 403 (Cloudflare) -> browser"
+    notes: Elevated cameras, occlusion, dust.
+
+  - id: mendeley_ppe2286
+    name: Dataset of Personal Protective Equipment, PPE2286 (Data in Brief 2025)
+    url: https://data.mendeley.com/datasets/zkzghjvpn2
+    licence: CC BY 4.0 (Mendeley API)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: true
+    use: product
+    source_group: other_public
+    raw_classes: [Helmet, NoHelmet, NoVest, Vest]
+    class_map: {NoHelmet: no_helmet, NoVest: "hint:vest:not_worn"}
+    labels: [helmet, no_helmet, vest]
+    missing: [safety_shoes, improper_footwear, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: 2286
+    size: 65 MB
+    format: yolo
+    download: {method: manual, page: "https://data.mendeley.com/datasets/zkzghjvpn2"}
+    needs_account: false
+    reachable_here: "metadata yes; files 403 (Cloudflare) -> browser"
+    notes: Re-collected from GitHub/Kaggle/Roboflow; heavy overlap expected (dedupe).
+
+  # ---- small Roboflow sets for the thin classes (owner: open page, confirm licence + version) ----
+  - id: rf_shoes_barefoot
+    name: shoes-and-barefoot (Roboflow)
+    url: https://universe.roboflow.com/digitele-networks-qyanu/shoes-and-barefoot
+    licence: unverified (page 403 from server)
+    licence_short: other
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [barefoot, casual_shoe, safety_shoes, sandel_slipper_sock]
+    class_map: {barefoot: improper_footwear, casual_shoe: improper_footwear, sandel_slipper_sock: improper_footwear, safety_shoes: safety_shoes}
+    labels: [safety_shoes, improper_footwear]
+    missing: [helmet, no_helmet, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: "about 515 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: digitele-networks-qyanu, project: shoes-and-barefoot, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+    notes: ONLY set found with barefoot / slipper / sandal labels -- matters most for Indian sites.
+
+  - id: rf_safety_shoes_ljsov
+    name: safety-shoes-detection (Roboflow)
+    url: https://universe.roboflow.com/salman-hashmi-mytbv/safety-shoes-detection-ljsov
+    licence: Public Domain (search snippet, unverified)
+    licence_short: CC0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [FlipFlops, shoe, "(2 more, unverified)"]
+    class_map: {FlipFlops: improper_footwear, shoe: safety_shoes}
+    labels: [safety_shoes, improper_footwear]
+    missing: [helmet, no_helmet, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: "about 1,300 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: salman-hashmi-mytbv, project: safety-shoes-detection-ljsov, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+    notes: Check what "shoe" means (safety shoe or any shoe) before mapping.
+
+  - id: rf_body_harness
+    name: body_harness (Roboflow construction-images)
+    url: https://universe.roboflow.com/construction-images/body_harness
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [safety harness, worker]
+    class_map: {worker: person}
+    labels: [harness, person]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, ear_protection, mask, gloves]
+    images: "about 800 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: construction-images, project: body_harness, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_harness_coo5d
+    name: harness_detection (Roboflow harness-ptv9o)
+    url: https://universe.roboflow.com/harness-ptv9o/harness_detection-coo5d
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: "64 classes incl. full-body-harness, harness, safety harness, hook, rope (needs cleaning)"
+    class_map: {full-body-harness: harness, full body harness: harness, harness: harness, safety harness: harness}
+    labels: [harness]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, ear_protection, mask, gloves, person]
+    images: "about 1,430 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: harness-ptv9o, project: harness_detection-coo5d, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+    notes: Converter prints dropped class names; add harness-like ones to class_map.
+
+  - id: rf_harness_dyxml
+    name: harness (Roboflow vgg2coco)
+    url: https://universe.roboflow.com/vgg2coco/harness-dyxml
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [harness]
+    class_map: {}
+    labels: [harness]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, ear_protection, mask, gloves, person]
+    images: "about 1,000 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: vgg2coco, project: harness-dyxml, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_construction_workers_2
+    name: Construction Workers 2 (Roboflow fyp-h6hxz)
+    url: https://universe.roboflow.com/fyp-h6hxz/construction-workers-2-gfmiz
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [harness, helmet, no helmet, no vest, vest, worker]
+    class_map: {no helmet: no_helmet, no vest: "hint:vest:not_worn", worker: person}
+    labels: [harness, helmet, no_helmet, vest, person]
+    missing: [safety_shoes, improper_footwear, eye_protection, ear_protection, mask, gloves]
+    images: unverified
+    format: coco
+    download: {method: roboflow, workspace: fyp-h6hxz, project: construction-workers-2-gfmiz, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_epp_earmuff
+    name: EPP (Roboflow epp-lutdo)
+    url: https://universe.roboflow.com/epp-lutdo/epp-bu89s
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: "Earmuff + others (unverified)"
+    class_map: {Earmuff: ear_protection}
+    labels: [ear_protection]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, mask, gloves, person]
+    images: "about 6,900 (search snippet; verify)"
+    format: coco
+    download: {method: roboflow, workspace: epp-lutdo, project: epp-bu89s, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+    notes: After download, read the class list; extend class_map and labels.
+
+  - id: rf_siabar_workplace
+    name: ppe-dataset-for-workplace (Roboflow SiaBar)
+    url: https://universe.roboflow.com/siabar/ppe-dataset-for-workplace
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [Boots, Ear-protection, Glass, Glove, Mask, "(3 more, unverified)"]
+    class_map: {Boots: safety_shoes, Ear-protection: ear_protection, Glass: eye_protection, Glove: gloves}
+    labels: [safety_shoes, ear_protection, eye_protection, gloves, mask]
+    missing: [helmet, no_helmet, improper_footwear, vest, harness, person]
+    images: "about 516 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: siabar, project: ppe-dataset-for-workplace, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_earmuff_7r1q3
+    name: safety_earmuff-ppe (Roboflow teste-roqse)
+    url: https://universe.roboflow.com/teste-roqse/safety_earmuff-ppe-7r1q3
+    licence: MIT (search snippet, unverified)
+    licence_short: MIT
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [Earmuff, earmuffs]
+    class_map: {Earmuff: ear_protection, earmuffs: ear_protection}
+    labels: [ear_protection]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, mask, gloves, person]
+    images: "about 500 (unverified)"
+    format: coco
+    download: {method: roboflow, workspace: teste-roqse, project: safety_earmuff-ppe-7r1q3, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_ppe_zuljv
+    name: PPE 12-class with face shield / goggles / gloves (Roboflow ppe-qjjkg)
+    url: https://universe.roboflow.com/ppe-qjjkg/ppe-zuljv
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: "12 classes incl. face shield, glove, goggle, no-glove, no-goggle, no-face-shield"
+    class_map: {face shield: eye_protection, glove: gloves, goggle: eye_protection, no-glove: "hint:gloves:not_worn",
+                no-goggle: "hint:eye:not_worn", no-face-shield: "hint:eye:not_worn"}
+    labels: [eye_protection, gloves]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, ear_protection, mask, person]
+    images: unverified
+    format: coco
+    download: {method: roboflow, workspace: ppe-qjjkg, project: ppe-zuljv, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_glove_6wnaj
+    name: glove-detection (Roboflow agts1)
+    url: https://universe.roboflow.com/agts1/glove-detection-6wnaj
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: product
+    source_group: other_public
+    raw_classes: [glove, no_glove]
+    class_map: {glove: gloves, no_glove: "hint:gloves:not_worn"}
+    labels: [gloves]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, person]
+    images: unverified
+    format: coco
+    download: {method: roboflow, workspace: agts1, project: glove-detection-6wnaj, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  - id: rf_mask_f3suo
+    name: mask-detection with N95 / respirator (Roboflow kku-ai-camp-luxxo)
+    url: https://universe.roboflow.com/kku-ai-camp-luxxo/mask-detection-f3suo
+    licence: CC BY 4.0 (search snippet, unverified)
+    licence_short: CC-BY-4.0
+    commercial_use_ok: unverified
+    use: trial   # face close-ups, not site scenes; try only if mask recall is weak
+    source_group: other_public
+    raw_classes: "incl. N95-Mask, Respirator-Mask (unverified)"
+    class_map: {N95-Mask: mask, Respirator-Mask: mask}
+    labels: [mask]
+    missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, gloves, person]
+    images: unverified
+    format: coco
+    download: {method: roboflow, workspace: kku-ai-camp-luxxo, project: mask-detection-f3suo, version: latest}
+    needs_account: true
+    reachable_here: no (403)
+
+  # ------------------------------------------------------------------ TRIAL only (not for the product)
+  - id: sh17
+    name: SH17 (17 PPE classes, Univ. of Windsor)
+    url: https://github.com/ahmadmughees/SH17dataset
+    licence: CC BY-NC-SA 4.0 (GitHub README; Zenodo record restricted, research/education only)
+    licence_short: CC-BY-NC-SA
+    commercial_use_ok: false
+    use: trial
+    source_group: sh17
+    raw_classes: [person, ear, ear-mufs, face, face-guard, face-mask, foot, tool, glasses, gloves, helmet, hands, head,
+                  medical-suit, shoes, safety-suit, safety-vest]
+    class_map: {ear-mufs: ear_protection, face-guard: eye_protection, face-mask: mask, glasses: eye_protection,
+                shoes: safety_shoes, foot: improper_footwear, safety-vest: vest, head: no_helmet,
+                ear: drop, face: drop, tool: drop, hands: drop, medical-suit: drop, safety-suit: drop}
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, ear_protection, mask, gloves, person]
+    missing: [harness]
+    images: 8099
+    size: 13.1 GB (Kaggle zip)
+    format: yolo
+    download: {method: kaggle, slug: mugheesahmad/sh17-dataset-for-ppe-detection}
+    needs_account: true
+    reachable_here: "GitHub yes; kaggle.com 404 to plain curl"
+    notes: >
+      Best coverage of ear / eye / mask / gloves / shoes, but labels are NC: trial and benchmark only;
+      retrain without it for the product. head->no_helmet is weak (a head with a helmet may also have a
+      head box); shoes = any shoe. Images are Pexels photos (commercially usable under Pexels terms), so
+      they can be re-downloaded with the repo's pexels script and labelled by us for the product.
+
+  - id: hf_51ddhesh_ppe
+    name: 51ddhesh/PPE_Detection (HF)
+    url: https://huggingface.co/datasets/51ddhesh/PPE_Detection
+    licence: CC BY 4.0 on card, source not stated
+    licence_short: other
+    commercial_use_ok: unverified
+    use: trial
+    source_group: other_public
+    raw_classes: [Vest, Safety Shoe, Mask, Helmet, Goggles, Gloves]
+    class_map: {Safety Shoe: safety_shoes, Goggles: eye_protection}
+    labels: [vest, safety_shoes, mask, helmet, eye_protection, gloves]
+    missing: [no_helmet, improper_footwear, harness, ear_protection, person]
+    images: unverified
+    size: 668 MB
+    format: yolo
+    download: {method: hf, repo: 51ddhesh/PPE_Detection}
+    needs_account: false
+    reachable_here: yes (HF API)
+
+  - id: rf100_construction_safety
+    name: construction-safety-gsnvb (Roboflow 100), HF Francesco/construction-safety-gsnvb
+    url: https://huggingface.co/datasets/Francesco/construction-safety-gsnvb
+    licence: "'cc' tag only (RF100 said to be CC BY 4.0, unverified)"
+    licence_short: other
+    commercial_use_ok: unverified
+    use: trial
+    source_group: other_public
+    raw_classes: [construction-safety, helmet, no-helmet, no-vest, person, vest]
+    class_map: {construction-safety: drop}
+    labels: [helmet, no_helmet, vest, person]
+    missing: [safety_shoes, improper_footwear, harness, eye_protection, ear_protection, mask, gloves]
+    images: unverified (1K-10K)
+    size: 151 MB
+    format: coco
+    download: {method: hf, repo: Francesco/construction-safety-gsnvb, allow: ["dataset.tar.gz", "README*"]}
+    needs_account: false
+    reachable_here: yes (HF API)
+
+  - id: shwd
+    name: SHWD Safety-Helmet-Wearing-Dataset
+    url: https://github.com/njvisionpower/Safety-Helmet-Wearing-Dataset
+    licence: MIT for the repo; images scraped from Google/Baidu + SCUT-HEAD (not covered)
+    licence_short: other
+    commercial_use_ok: unverified
+    use: trial
+    source_group: other_public
+    raw_classes: [hat, person]
+    class_map: {hat: helmet, person: no_helmet}   # SHWD "person" = head without helmet
+    labels: [helmet, no_helmet]
+    missing: [safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: 7581
+    size: unverified
+    format: voc
+    download: {method: gdrive, ids: ["1qWm7rrwvjAWs1slymbrLaCf7Q-wnGLEX"]}
+    needs_account: false
+    reachable_here: yes (Drive link 200)
+    notes: Many classroom/crowd heads; Chinese scenes.
+
+  - id: gdut_hwd
+    name: GDUT-HWD helmet colours
+    url: https://github.com/wujixiu/helmet-detection
+    licence: Apache-2.0 for the code; no dataset licence stated
+    licence_short: other
+    commercial_use_ok: unverified
+    use: trial
+    source_group: other_public
+    raw_classes: [blue, white, yellow, red, none]
+    class_map: {blue: helmet, white: helmet, yellow: helmet, red: helmet, none: no_helmet}
+    labels: [helmet, no_helmet]
+    missing: [safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    images: 3174
+    size: 647 MB
+    format: voc
+    download: {method: manual, page: "https://drive.google.com/drive/folders/12WtXQyM-7jWvWPtCXZlnycsIK72ClHgu"}
+    needs_account: false
+    reachable_here: GitHub yes; Drive folder not checked
+
+  # ------------------------------------------------------------------ NOT usable (no licence / NC / not PPE)
+  - id: chv
+    name: CHV Color Helmet and Vest
+    url: https://github.com/ZijianWang-ZW/PPE_detection
+    licence: none stated ("open for free use" only)
+    licence_short: other
+    commercial_use_ok: false
+    use: "no"
+    source_group: other_public
+    raw_classes: [person, vest, blue, white, yellow, red]
+    labels: []
+    images: 1330
+    format: yolo
+    download: {method: manual, page: "https://drive.google.com/file/d/1fdGn67W0B7ShpBDbbQpUF0ScPQa4DR0a/view"}
+    needs_account: false
+    reachable_here: yes (Drive 200)
+
+  - id: pictor_ppe
+    name: Pictor-v3
+    url: https://github.com/ciber-lab/pictor-ppe
+    licence: none stated
+    licence_short: other
+    commercial_use_ok: false
+    use: "no"
+    source_group: other_public
+    raw_classes: [worker, hat, vest]
+    labels: []
+    images: 1472 (774 downloadable)
+    format: other
+    download: {method: manual, page: "https://drive.google.com/drive/folders/1akhyTNVrkqMMcIFUQCEbW5ehfmG0CdYH"}
+    needs_account: false
+    reachable_here: yes (Drive 200)
+
+  - id: sfchd
+    name: SFCHD (HUST, chemical-plant CCTV)
+    url: https://github.com/lijfrank/SFCHD-SCALE
+    licence: none stated
+    licence_short: other
+    commercial_use_ok: false
+    use: "no"
+    source_group: other_public
+    raw_classes: [person, safety_helmet, safety_clothing, other_clothing, head, blurred_clothing, blurred_head]
+    labels: []
+    images: 12373
+    format: yolo
+    download: {method: manual, page: "https://drive.google.com/file/d/1-2z7r3J4sZdLvVt5mllvSEwAFO49Y-zj/view"}
+    needs_account: false
+    reachable_here: yes (Drive 200)
+    notes: Real CCTV; worth asking the authors for a commercial licence.
+
+  - id: chvg
+    name: CHVG (PeerJ CS 2022)
+    url: https://figshare.com/articles/dataset/CHVG_Dataset/19625166/1
+    licence: none stated on figshare
+    licence_short: other
+    commercial_use_ok: false
+    use: "no"
+    source_group: other_public
+    labels: []
+    size: 104 MB
+    format: other
+    download: {method: url, urls: ["https://ndownloader.figshare.com/files/34858290"]}
+    needs_account: false
+    reachable_here: yes (range GET 206)
+
+  - id: kaggle_ppe_kit
+    name: PPE Kit Detection (Kaggle ketakichalke)
+    url: https://www.kaggle.com/datasets/ketakichalke/ppe-kit-detection-construction-site-workers
+    licence: Unknown (Kaggle metadata)
+    licence_short: other
+    commercial_use_ok: false
+    use: "no"
+    source_group: other_public
+    labels: []
+    size: 170 MB
+    format: yolo
+    download: {method: kaggle, slug: ketakichalke/ppe-kit-detection-construction-site-workers}
+    needs_account: true
+    reachable_here: "no"
+    notes: Same class list as Ultralytics Construction-PPE; use that instead.
+
+  - id: mocs
+    name: MOCS Moving Objects in Construction Sites
+    url: https://www.wjx.cn/vm/wWGwSOc.aspx
+    licence: CC BY-NC 4.0 + request-form terms
+    licence_short: other
+    commercial_use_ok: false
+    use: "no"
+    source_group: other_public
+    labels: []
+    images: 41668
+    format: other
+    download: {method: manual, page: "https://www.wjx.cn/vm/wWGwSOc.aspx"}
+    needs_account: true
+    reachable_here: not checked
+    notes: Person / machinery only, no PPE.
+
+  # ------------------------------------------------------------------ OWN DATA (the most important source)
+  - id: own_site
+    name: Own Indian site photos (eAACS, with workers' written consent)
+    url: null
+    licence: own_consented
+    licence_short: own_consented
+    commercial_use_ok: true
+    use: product
+    source_group: own_site
+    region: india
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    format: coco   # labelled in CVAT / Label Studio to docs/DATASET-SCHEMA.md, exported as COCO
+    download: {method: manual, page: "own upload to /workspace/eaacs-ppe/data/raw/own_site/"}
+    needs_account: false
+    notes: Every image has site_id set by the labeller (one id per site), so split-by-site works. Target 500 images first.

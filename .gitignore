@@ -1,0 +1,40 @@
+# data and outputs (live on the RunPod volume, never in git)
+data/
+runs/
+outputs/
+crops/
+*.zip
+*.rar
+*.7z
+*.tar
+*.tar.gz
+
+# weights
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.engine
+*.safetensors
+weights/
+
+# secrets
+.env
+.env.*
+*.key
+kaggle.json
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+.ipynb_checkpoints/
+
+# os / editor
+.DS_Store
+.idea/
+.vscode/

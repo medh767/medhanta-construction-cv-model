@@ -1,0 +1,116 @@
+# Our label space (from PPE-Dataset-Plan v1.0, section 7 and 8).
+# Category ids are fixed: never renumber, only append.
+# The detector is trained on the 10 PPE categories plus "person" (id 11).
+# "person" is the Person record of the schema; it is also used as the
+# detector-side person box when the pose model misses a far worker.
+
+categories:
+  - {id: 1, name: helmet, item: helmet, polarity: positive, region: head,
+     subtypes: [hard_hat, with_chin_strap]}
+  - {id: 2, name: no_helmet, item: helmet, polarity: negative, region: head,
+     subtypes: [bare_head, cap_hat, cloth_turban_scarf]}
+  - {id: 3, name: safety_shoes, item: footwear, polarity: positive, region: feet,
+     subtypes: [shoe, gumboot]}
+  - {id: 4, name: improper_footwear, item: footwear, polarity: negative, region: feet,
+     subtypes: [barefoot, chappal_sandal, ordinary_shoe]}
+  - {id: 5, name: vest, item: vest, polarity: positive, region: torso,
+     subtypes: [vest, jacket]}
+  - {id: 6, name: harness, item: harness, polarity: positive, region: torso,
+     subtypes: [full_body, waist_belt]}
+  - {id: 7, name: eye_protection, item: eye, polarity: positive, region: head,
+     subtypes: [goggles, face_shield, welding_mask]}
+  - {id: 8, name: ear_protection, item: ear, polarity: positive, region: head,
+     subtypes: [muffs, plugs]}
+  - {id: 9, name: mask, item: mask, polarity: positive, region: head,
+     subtypes: [dust_mask, respirator, cloth_cover]}
+  - {id: 10, name: gloves, item: gloves, polarity: positive, region: hands,
+     subtypes: [cotton, leather, rubber, welding]}
+  - {id: 11, name: person, item: null, polarity: null, region: body, subtypes: []}
+
+# The 8 items checked per worker (plan section 2) and the person-status field
+# that holds the answer (plan section 6). Each has worn / not_worn / not_visible.
+items:
+  helmet:   {status_field: helmet_status,   positive: helmet,         negative: no_helmet,         region: head,  visible_field: visible_head}
+  footwear: {status_field: footwear_status, positive: safety_shoes,   negative: improper_footwear, region: feet,  visible_field: visible_feet}
+  vest:     {status_field: vest_status,     positive: vest,           negative: null,              region: torso, visible_field: visible_torso}
+  harness:  {status_field: harness_status,  positive: harness,        negative: null,              region: torso, visible_field: visible_torso}
+  eye:      {status_field: eye_status,      positive: eye_protection, negative: null,              region: head,  visible_field: visible_eyes}
+  ear:      {status_field: ear_status,      positive: ear_protection, negative: null,              region: head,  visible_field: visible_ears}
+  mask:     {status_field: mask_status,     positive: mask,           negative: null,              region: head,  visible_field: visible_nose_mouth}
+  gloves:   {status_field: gloves_status,   positive: gloves,         negative: null,              region: hands, visible_field: visible_hands}
+
+statuses: [worn, not_worn, not_visible]   # index 0 / 1 / 2 in classifier heads
+
+# Body-part crop regions for Stage C classifiers, and the items each predicts.
+regions:
+  head:  {items: [helmet, eye, ear, mask], input_size: 224}
+  feet:  {items: [footwear],               input_size: 224}
+  hands: {items: [gloves],                 input_size: 224}
+  torso: {items: [vest, harness],          input_size: 224}
+
+# Common raw class names in public datasets -> our names. sources.yaml can
+# override per source. Values:
+#   <category name>          box becomes that category
+#   hint:<item>:<status>     box is a person/part box that tells a status
+#                            (for example "NO-Safety Vest"); kept as a status
+#                            hint, not as a detector box
+#   drop                     ignore the box (cones, machinery, vehicles ...)
+default_mapping:
+  hardhat: helmet
+  hard-hat: helmet
+  hard_hat: helmet
+  helmet: helmet
+  safety helmet: helmet
+  head_helmet: helmet
+  "no-hardhat": no_helmet
+  no_hardhat: no_helmet
+  no-helmet: no_helmet
+  no_helmet: no_helmet
+  head: no_helmet          # Hard Hat Workers / SHWD "head" = head without helmet
+  person_no_helmet: no_helmet
+  safety vest: vest
+  safety-vest: vest
+  vest: vest
+  "no-safety vest": hint:vest:not_worn
+  no_vest: hint:vest:not_worn
+  no-vest: hint:vest:not_worn
+  mask: mask
+  "no-mask": hint:mask:not_worn
+  no_mask: hint:mask:not_worn
+  gloves: gloves
+  glove: gloves
+  no-gloves: hint:gloves:not_worn
+  goggles: eye_protection
+  glasses: eye_protection
+  safety glasses: eye_protection
+  face-guard: eye_protection
+  face_shield: eye_protection
+  earmuffs: ear_protection
+  ear-muffs: ear_protection
+  ear_protection: ear_protection
+  earmuff: ear_protection
+  boots: safety_shoes
+  shoes: safety_shoes
+  safety_shoes: safety_shoes
+  safety-boot: safety_shoes
+  harness: harness
+  safety harness: harness
+  person: person
+  worker: person
+  safety cone: drop
+  machinery: drop
+  vehicle: drop
+
+# Teacher groups for pseudo-labelling (scripts/pseudo_label.py). A teacher is
+# trained only on images whose source labels EVERY class of the group; it
+# then fills that group in images whose source does not label it.
+teacher_groups:
+  helmet:   [helmet, no_helmet]
+  footwear: [safety_shoes, improper_footwear]
+  vest:     [vest]
+  harness:  [harness]
+  eye:      [eye_protection]
+  ear:      [ear_protection]
+  mask:     [mask]
+  gloves:   [gloves]
+  person:   [person]

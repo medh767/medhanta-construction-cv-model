@@ -1,0 +1,24 @@
+# Zone rule table (plan section 2 "Required when").
+# One file per camera in production; this is the default/example.
+# polygon: points in 0..1 image coordinates. The worker's zone is the zone
+# that holds the bottom centre of the person box. Later zones win.
+# required: items that must be worn there. Item names: helmet, footwear,
+# vest, harness, eye, ear, mask, gloves.
+
+default_zone: general
+
+zone_rules:
+  general:            [helmet, footwear]                 # BOCW Rule 54: always on site
+  roads_vehicles:     [helmet, footwear, vest]           # IRC:SP:55, CPWD sites
+  work_at_height:     [helmet, footwear, harness]        # BOCW Rule 178
+  welding_grinding:   [helmet, footwear, eye, gloves]
+  cutting_drilling:   [helmet, footwear, eye, mask, ear]
+  concrete_cement:    [helmet, footwear, mask, gloves]
+  loud_machines:      [helmet, footwear, ear]
+  painting_chemical:  [helmet, footwear, mask, gloves]
+
+cameras:
+  example_cam:
+    zones:
+      - {name: roads_vehicles, polygon: [[0.0, 0.6], [1.0, 0.6], [1.0, 1.0], [0.0, 1.0]]}
+      - {name: welding_grinding, polygon: [[0.6, 0.3], [0.9, 0.3], [0.9, 0.6], [0.6, 0.6]]}
