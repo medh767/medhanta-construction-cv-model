@@ -50,7 +50,10 @@ def download(source: dict, raw_root: Path, fmt: str = "coco") -> Path:
     rf = Roboflow(api_key=key)
     project = rf.workspace(dl["workspace"]).project(dl["project"])
     project.version(int(version)).download(fmt, location=str(dest), overwrite=True)
-    write_provenance(dest, source, {"roboflow": f"{dl['workspace']}/{dl['project']}/{version}", "format": fmt})
+    # the resolved number is what to pin in sources.yaml (preflight collects it: runs/preflight/roboflow_versions.json)
+    write_provenance(dest, source, {"roboflow": f"{dl['workspace']}/{dl['project']}/{version}", "format": fmt,
+                                    "roboflow_version": int(version),
+                                    "version_requested": str(dl.get("version", "latest"))})
     return dest
 
 
