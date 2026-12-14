@@ -163,7 +163,7 @@ sources:
     use: product
     source_group: kaggle_helmet
     raw_classes: [helmet, head, person]
-    class_map: {head: no_helmet}
+    class_map: {head: no_helmet, others: drop}   # others: 3 boxes, no PPE meaning (preflight 14 Dec 2026)
     labels: [helmet, no_helmet]   # person boxes are incomplete in this set
     missing: [safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
     images: 7035
@@ -326,7 +326,7 @@ sources:
     missing: [helmet, no_helmet, vest, harness, eye_protection, ear_protection, mask, gloves, person]
     images: "about 515 (unverified)"
     format: coco
-    download: {method: roboflow, workspace: digitele-networks-qyanu, project: shoes-and-barefoot, version: latest}
+    download: {method: roboflow, workspace: digitele-networks-qyanu, project: shoes-and-barefoot, version: 24}
     needs_account: true
     reachable_here: no (403)
     notes: ONLY set found with barefoot / slipper / sandal labels -- matters most for Indian sites.
@@ -339,13 +339,15 @@ sources:
     commercial_use_ok: unverified
     use: product
     source_group: other_public
-    raw_classes: [FlipFlops, shoe, "(2 more, unverified)"]
-    class_map: {FlipFlops: improper_footwear, shoe: safety_shoes}
+    raw_classes: [safety_shoes, no_safety_shoes]   # seen in version 2 (preflight 14 Dec 2026)
+    # no_safety_shoes mixes boots, sneakers, sandals and bare feet (contact sheet 14 Dec 2026): its meaning
+    # contradicts our closed-vs-open rule, so its boxes are ignore regions (greyed in train, ignored in eval)
+    class_map: {safety_shoes: safety_shoes, no_safety_shoes: "ignore:improper_footwear", FlipFlops: improper_footwear, shoe: safety_shoes}
     labels: [safety_shoes, improper_footwear]
     missing: [helmet, no_helmet, vest, harness, eye_protection, ear_protection, mask, gloves, person]
     images: "about 1,300 (unverified)"
     format: coco
-    download: {method: roboflow, workspace: salman-hashmi-mytbv, project: safety-shoes-detection-ljsov, version: latest}
+    download: {method: roboflow, workspace: salman-hashmi-mytbv, project: safety-shoes-detection-ljsov, version: 2}
     needs_account: true
     reachable_here: no (403)
     notes: Raw class list only partly known ("2 more"); preflight stops the run until every raw class is mapped (class list + contact sheets in runs/audit). Under the closed-vs-open definition shoe -> safety_shoes is right if "shoe" is any closed shoe.
@@ -511,7 +513,7 @@ sources:
     missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, person]
     images: unverified
     format: coco
-    download: {method: roboflow, workspace: agts1, project: glove-detection-6wnaj, version: latest}
+    download: {method: roboflow, workspace: agts1, project: glove-detection-6wnaj, version: 2}
     needs_account: true
     reachable_here: no (403)
 

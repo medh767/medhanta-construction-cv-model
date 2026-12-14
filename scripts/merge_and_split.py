@@ -150,6 +150,25 @@ def near_duplicate_clusters(hashes: dict[str, int], max_dist: int = 4) -> list[l
     return [g for g in groups.values() if len(g) > 1]
 
 
+def thin_cluster(order: list[str], hashes: dict[str, int], max_dist: int) -> set[str]:
+    """Keys to drop from one transitive near-duplicate cluster.
+
+    Greedy, in priority order: an image is dropped only when it is within max_dist bits of an image
+    already kept. A chain of video frames (each close to the next, the ends far apart) keeps its
+    distinct frames instead of collapsing to a single image (preflight 14 Dec 2026: 656 glove
+    frames had become 1).
+    """
+    kept: list[int] = []
+    drop: set[str] = set()
+    for k in order:
+        h = hashes[k]
+        if any(bin(h ^ o).count("1") <= max_dist for o in kept):
+            drop.add(k)
+        else:
+            kept.append(h)
+    return drop
+
+
 def _numpy():
     try:
         import numpy as np
@@ -265,8 +284,9 @@ def site_link_groups(file_clusters: list[list[str]], site_of_file: dict[str, str
 def resolve_links(split_of_site: dict[str, str], groups: list[set[str]], fixed: set[str]) -> dict[str, int]:
     """Put each linked site group into one split, in place.
 
-    A group that spans splits moves whole to test if any member is in test, else to valid
-    (review R6). Sites in `fixed` (from an earlier split map) never move; members with no split
+    A group that spans splits moves whole to the split holding most of its sites (ties: test, then
+    valid, then train), so near-copies never straddle splits without pulling whole groups into test
+    (preflight 14 Dec 2026: "any member in test -> all to test" left train at 65%). Sites in `fixed` (from an earlier split map) never move; members with no split
     yet (e.g. only dropped duplicates) take the group's split.
     """
     moved = unresolved = 0
@@ -278,7 +298,13 @@ def resolve_links(split_of_site: dict[str, str], groups: list[set[str]], fixed: 
         if len(fixed_splits) > 1:
             unresolved += 1  # an earlier map already split this group; fixed sites never move
         pick = fixed_splits or assigned
-        target = next(iter(pick)) if len(pick) == 1 else ("test" if "test" in pick else "valid")
+        if len(pick) == 1:
+            target = next(iter(pick))
+        else:
+            pool = [s_ for s_ in g if s_ in fixed] if fixed_splits else [s_ for s_ in g if s_ in split_of_site]
+            votes = Counter(split_of_site[s_] for s_ in pool)
+            rank = {"test": 0, "valid": 1, "train": 2}
+            target = min(votes, key=lambda sp: (-votes[sp], rank.get(sp, 3)))
         for s_ in g:
             if s_ in fixed or split_of_site.get(s_) == target:
                 continue
@@ -386,7 +412,7 @@ def main() -> None:
                     help="use <dir>/<id>.pseudo.json instead of <id>.json where it exists")
     ap.add_argument("--split-map", default=None,
                     help="json {site_id: split}: read if it exists, sites not in it are assigned and added")
-    ap.add_argument("--link-dist", type=int, default=10,
+    ap.add_argument("--link-dist", type=int, default=6,
                     help="pHash distance that LINKS sites across sources (same split); 0 = off")
     ap.add_argument("--repeat-classes", default="", help="comma list of rare classes to repeat in train (O3)")
     ap.add_argument("--repeat-target", type=float, default=0.12)
@@ -484,8 +510,9 @@ def main() -> None:
     site_of_file = {i["file_name"]: i["site_id"] for i in images}
     dropped = set()
     for cluster in near_duplicate_clusters(hashes, args.dup_dist):
-        best = max(cluster, key=lambda k: keep_priority(by_name[k], len(human_boxes(anns_by_file[k]))))
-        dropped.update(k for k in cluster if k != best)
+        order = sorted(cluster, key=lambda k: keep_priority(by_name[k], len(human_boxes(anns_by_file[k]))),
+                       reverse=True)
+        dropped.update(thin_cluster(order, hashes, args.dup_dist))
     kept_images = [i for i in images if i["file_name"] not in dropped]
     print(f"near-duplicates removed: {len(dropped)}; images left: {len(kept_images)}")
 

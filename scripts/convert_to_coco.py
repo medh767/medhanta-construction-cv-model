@@ -129,6 +129,13 @@ class Converter:
             self.dropped_boxes.append([img["file_name"], raw_name, [round(v, 2) for v in box]])
             return
         self.mapped[raw_name] += 1
+        if m.kind == "ignore":  # label meaning cannot be trusted: keep the region as an ignore box
+            self.target[raw_name] = f"ignore:{m.category}"
+            attrs = dict(attributes or {})
+            attrs.setdefault("raw_class", raw_name)
+            self.out.add_annotation(image_id, self.cc.name_to_id[m.category], box,
+                                    iscrowd=1, attributes=attrs, pseudo=False)
+            return
         self.target[raw_name] = m.category if m.kind == "category" else f"hint:{m.item}:{m.status}"
         if m.kind == "hint":
             img["status_hints"].append({"bbox": [round(v, 2) for v in box], "item": m.item, "status": m.status})

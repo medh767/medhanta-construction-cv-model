@@ -54,7 +54,7 @@ LOG=$RUNS/run_large.log
 POC=${POC:-1}
 WITH_YOLO=${WITH_YOLO:-0}
 PRICE=${PRICE:-0.78}
-LINK_DIST=${LINK_DIST:-10}   # pHash distance that links images across sources into one split (B3)
+LINK_DIST=${LINK_DIST:-6}   # pHash distance that links images across sources into one split (B3)
 MAX_NOISE_DROP=${MAX_NOISE_DROP:-0.15}
 
 # ---- dataset choice (owner 14 Dec 2026; configs/sources.yaml) ----

@@ -24,7 +24,7 @@ def _load_yaml(path: Path) -> dict[str, Any]:
 class Mapped:
     """Result of mapping one raw class name."""
 
-    kind: str  # "category" | "hint" | "drop"
+    kind: str  # "category" | "hint" | "drop" | "ignore" (iscrowd box of `category`: greyed in train, ignored in eval)
     category: str | None = None  # our category name when kind == "category"
     item: str | None = None  # item when kind == "hint"
     status: str | None = None  # status when kind == "hint"
@@ -114,6 +114,11 @@ def parse_mapping_value(value: str, valid_names: dict[str, int] | set[str]) -> M
     value = str(value).strip()
     if value == "drop":
         return Mapped("drop")
+    if value.startswith("ignore:"):
+        cat = value.split(":", 1)[1]
+        if cat not in valid_names:
+            raise ValueError(f"unknown target category in {value!r}")
+        return Mapped("ignore", category=cat)
     if value.startswith("hint:"):
         _, item, status = value.split(":")
         if status not in STATUSES:
