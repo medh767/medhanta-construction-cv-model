@@ -14,7 +14,14 @@ class TestClasses(unittest.TestCase):
         self.assertEqual(self.cc.name_to_id["helmet"], 1)
         self.assertEqual(self.cc.name_to_id["gloves"], 10)
         self.assertEqual(self.cc.name_to_id["person"], 11)
-        self.assertEqual(len(self.cc.categories), 11)
+        self.assertEqual(self.cc.name_to_id["no_gloves"], 12)  # appended (O1), never renumbered
+        self.assertEqual(len(self.cc.categories), 12)
+
+    def test_bare_hand_is_a_class(self):
+        self.assertEqual(self.cc.map_raw("no_glove").category, "no_gloves")
+        self.assertEqual(self.cc.map_raw("NO-Gloves").category, "no_gloves")
+        self.assertEqual(self.cc.items["gloves"]["negative"], "no_gloves")
+        self.assertEqual(self.cc.teacher_groups["gloves"], ["gloves", "no_gloves"])
 
     def test_items_reference_categories(self):
         for item, cfg in self.cc.items.items():
@@ -77,6 +84,17 @@ class TestSources(unittest.TestCase):
                     self.assertIn("slug", s["download"])
                 if m == "hf":
                     self.assertIn("repo", s["download"])
+
+    def test_footwear_closed_vs_open(self):
+        # R3: closed footwear = safety_shoes, open footwear / bare feet = improper_footwear, in every POC source
+        cc = load_classes()
+        src = load_sources()
+        m = src["rf_shoes_barefoot"]["class_map"]
+        self.assertEqual(cc.map_raw("casual_shoe", m).category, "safety_shoes")
+        self.assertEqual(cc.map_raw("sandel_slipper_sock", m).category, "improper_footwear")
+        self.assertEqual(cc.map_raw("barefoot", m).category, "improper_footwear")
+        self.assertEqual(cc.map_raw("FlipFlops", src["rf_safety_shoes_ljsov"]["class_map"]).category,
+                         "improper_footwear")
 
     def test_sh17_not_product(self):
         self.assertEqual(load_sources()["sh17"]["use"], "trial")

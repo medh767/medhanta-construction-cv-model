@@ -1,6 +1,8 @@
 # Our label space (from PPE-Dataset-Plan v1.0, section 7 and 8).
 # Category ids are fixed: never renumber, only append.
-# The detector is trained on the 10 PPE categories plus "person" (id 11).
+# The detector is trained on the 10 PPE categories plus "person" (id 11) and
+# "no_gloves" (id 12, bare hand; appended 14 Dec 2026, review O1: gives the gloves
+# decision a real negative instead of "no box found").
 # "person" is the Person record of the schema; it is also used as the
 # detector-side person box when the pose model misses a far worker.
 
@@ -9,10 +11,15 @@ categories:
      subtypes: [hard_hat, with_chin_strap]}
   - {id: 2, name: no_helmet, item: helmet, polarity: negative, region: head,
      subtypes: [bare_head, cap_hat, cloth_turban_scarf]}
+  # Footwear definition (POC, review R3, 14 Dec 2026): a photo cannot tell a steel-toe shoe
+  # from a sneaker and the public sets do not try, so the classes are
+  #   safety_shoes      = CLOSED footwear (safety shoe, boot, gumboot, any closed shoe)
+  #   improper_footwear = OPEN footwear (chappal, sandal, slipper, flip-flop) or BARE feet
+  # Every source is mapped this way. A sneaker passes the gate: say so to the customer.
   - {id: 3, name: safety_shoes, item: footwear, polarity: positive, region: feet,
-     subtypes: [shoe, gumboot]}
+     subtypes: [safety_shoe, gumboot, closed_shoe]}
   - {id: 4, name: improper_footwear, item: footwear, polarity: negative, region: feet,
-     subtypes: [barefoot, chappal_sandal, ordinary_shoe]}
+     subtypes: [barefoot, chappal_sandal_slipper]}
   - {id: 5, name: vest, item: vest, polarity: positive, region: torso,
      subtypes: [vest, jacket]}
   - {id: 6, name: harness, item: harness, polarity: positive, region: torso,
@@ -26,6 +33,7 @@ categories:
   - {id: 10, name: gloves, item: gloves, polarity: positive, region: hands,
      subtypes: [cotton, leather, rubber, welding]}
   - {id: 11, name: person, item: null, polarity: null, region: body, subtypes: []}
+  - {id: 12, name: no_gloves, item: gloves, polarity: negative, region: hands, subtypes: [bare_hand]}
 
 # The 8 items checked per worker (plan section 2) and the person-status field
 # that holds the answer (plan section 6). Each has worn / not_worn / not_visible.
@@ -37,7 +45,7 @@ items:
   eye:      {status_field: eye_status,      positive: eye_protection, negative: null,              region: head,  visible_field: visible_eyes}
   ear:      {status_field: ear_status,      positive: ear_protection, negative: null,              region: head,  visible_field: visible_ears}
   mask:     {status_field: mask_status,     positive: mask,           negative: null,              region: head,  visible_field: visible_nose_mouth}
-  gloves:   {status_field: gloves_status,   positive: gloves,         negative: null,              region: hands, visible_field: visible_hands}
+  gloves:   {status_field: gloves_status,   positive: gloves,         negative: no_gloves,              region: hands, visible_field: visible_hands}
 
 statuses: [worn, not_worn, not_visible]   # index 0 / 1 / 2 in classifier heads
 
@@ -79,7 +87,10 @@ default_mapping:
   no_mask: hint:mask:not_worn
   gloves: gloves
   glove: gloves
-  no-gloves: hint:gloves:not_worn
+  no-gloves: no_gloves
+  no_gloves: no_gloves
+  no-glove: no_gloves
+  no_glove: no_gloves
   goggles: eye_protection
   glasses: eye_protection
   safety glasses: eye_protection
@@ -112,5 +123,5 @@ teacher_groups:
   eye:      [eye_protection]
   ear:      [ear_protection]
   mask:     [mask]
-  gloves:   [gloves]
+  gloves:   [gloves, no_gloves]
   person:   [person]

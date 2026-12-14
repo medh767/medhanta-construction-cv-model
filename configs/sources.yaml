@@ -17,6 +17,13 @@
 #   needs_account      the owner's account or API key is needed to download
 #   reachable_here     result of the probe from the demo server (HEAD / API / small sample)
 #
+# Footwear definition (review R3, 14 Dec 2026; configs/classes.yaml): safety_shoes = CLOSED footwear,
+# improper_footwear = OPEN footwear or bare feet. Every footwear class_map below follows it. The real
+# meaning of each source's footwear classes is checked on the GPU box before training (runs/audit/:
+# class list + 100-box contact sheets per source and class) and confirmed by hand at the GO gate.
+# Roboflow `version: latest` is resolved at download time and recorded in data/raw/<id>/SOURCE.json and
+# runs/preflight/roboflow_versions.json: pin those numbers here after the run.
+#
 # Image provenance warning: most Roboflow / HF / Kaggle sets are re-uploads of web images. The
 # CC licence covers the labels as published, not always the photos. Keep `SOURCE.json` with the
 # data and credit every source (README "Licences"). Own Indian site photos remain essential.
@@ -34,8 +41,8 @@ sources:
     source_group: other_public
     raw_classes: [helmet, gloves, vest, boots, goggles, Person, no_helmet, no_goggle, no_gloves, no_boots, forklift, no_vest]
     class_map: {boots: safety_shoes, no_boots: improper_footwear, goggles: eye_protection, no_goggle: "hint:eye:not_worn",
-                no_gloves: "hint:gloves:not_worn", no_vest: "hint:vest:not_worn", Person: person, forklift: drop}
-    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, gloves, person]
+                no_gloves: no_gloves, no_vest: "hint:vest:not_worn", Person: person, forklift: drop}
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, eye_protection, gloves, no_gloves, person]
     missing: [harness, ear_protection, mask]
     images: 1000
     boxes: 14863
@@ -44,7 +51,7 @@ sources:
     download: {method: url, urls: ["https://github.com/ultralytics/assets/releases/download/v0.0.0/construction-ppe.zip"]}
     needs_account: false
     reachable_here: yes (HEAD 302->200, 647,666,037 bytes, Last-Modified 2026-11-03)
-    notes: Partly AI-generated images. Credit "Ultralytics Construction-PPE Dataset, Ultralytics, CC BY 4.0". no_boots = not safety boots (approx. improper_footwear).
+    notes: Partly AI-generated images. Credit "Ultralytics Construction-PPE Dataset, Ultralytics, CC BY 4.0". no_boots = not safety boots (approx. improper_footwear); check on the audit contact sheet that these are open shoes or bare feet.
 
   - id: hf_keremberke_hardhat
     name: Hard Hats (Roboflow hard-hats-fhbh5 v2), HF mirror keremberke/hard-hat-detection
@@ -75,9 +82,9 @@ sources:
     use: product
     source_group: other_public
     raw_classes: [glove, goggles, helmet, mask, no_glove, no_goggles, no_helmet, no_mask, no_shoes, shoes]
-    class_map: {glove: gloves, no_glove: "hint:gloves:not_worn", goggles: eye_protection, no_goggles: "hint:eye:not_worn",
+    class_map: {glove: gloves, no_glove: no_gloves, goggles: eye_protection, no_goggles: "hint:eye:not_worn",
                 no_mask: "hint:mask:not_worn", shoes: safety_shoes, no_shoes: improper_footwear}
-    labels: [helmet, no_helmet, safety_shoes, improper_footwear, eye_protection, mask, gloves]
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, eye_protection, mask, gloves, no_gloves]
     missing: [vest, harness, ear_protection, person]
     images: 11978
     size: 2.27 GB
@@ -85,7 +92,7 @@ sources:
     download: {method: hf, repo: keremberke/protective-equipment-detection, allow: ["data/train.zip", "data/valid.zip", "data/test.zip", "README*"]}
     needs_account: false
     reachable_here: yes (valid-mini.zip 380 KB fetched; COCO json + jpg)
-    notes: Only open set with both shoes/no_shoes and glove/no_glove. Industrial/mixed scenes. Class imbalance.
+    notes: Only open set with both shoes/no_shoes and glove/no_glove. Industrial/mixed scenes. Class imbalance. Biggest footwear source, so its shoes / no_shoes meaning decides the class; checked on the audit contact sheets.
 
   - id: hf_keremberke_css
     name: Construction Site Safety v1 (Roboflow), HF mirror keremberke/construction-safety-object-detection
@@ -196,8 +203,8 @@ sources:
     use: product
     source_group: other_public
     raw_classes: [Boots, Gloves, Goggles, Hardhat, NO-Gloves, NO-Goggles, NO-Hardhat, NO-Safety Vest, None, Person, Safety Vest]
-    class_map: {Boots: safety_shoes, NO-Gloves: "hint:gloves:not_worn", NO-Goggles: "hint:eye:not_worn", None: drop}
-    labels: [helmet, no_helmet, safety_shoes, vest, eye_protection, gloves, person]
+    class_map: {Boots: safety_shoes, NO-Gloves: no_gloves, NO-Goggles: "hint:eye:not_worn", None: drop}
+    labels: [helmet, no_helmet, safety_shoes, vest, eye_protection, gloves, no_gloves, person]
     missing: [improper_footwear, harness, ear_protection, mask]
     images: 3086
     size: 130 MB
@@ -314,7 +321,7 @@ sources:
     use: product
     source_group: other_public
     raw_classes: [barefoot, casual_shoe, safety_shoes, sandel_slipper_sock]
-    class_map: {barefoot: improper_footwear, casual_shoe: improper_footwear, sandel_slipper_sock: improper_footwear, safety_shoes: safety_shoes}
+    class_map: {barefoot: improper_footwear, casual_shoe: safety_shoes, sandel_slipper_sock: improper_footwear, safety_shoes: safety_shoes}   # R3: closed vs open footwear
     labels: [safety_shoes, improper_footwear]
     missing: [helmet, no_helmet, vest, harness, eye_protection, ear_protection, mask, gloves, person]
     images: "about 515 (unverified)"
@@ -341,7 +348,7 @@ sources:
     download: {method: roboflow, workspace: salman-hashmi-mytbv, project: safety-shoes-detection-ljsov, version: latest}
     needs_account: true
     reachable_here: no (403)
-    notes: Check what "shoe" means (safety shoe or any shoe) before mapping.
+    notes: Raw class list only partly known ("2 more"); preflight stops the run until every raw class is mapped (class list + contact sheets in runs/audit). Under the closed-vs-open definition shoe -> safety_shoes is right if "shoe" is any closed shoe.
 
   - id: rf_body_harness
     name: body_harness (Roboflow construction-images)
@@ -480,9 +487,9 @@ sources:
     use: product
     source_group: other_public
     raw_classes: "12 classes incl. face shield, glove, goggle, no-glove, no-goggle, no-face-shield"
-    class_map: {face shield: eye_protection, glove: gloves, goggle: eye_protection, no-glove: "hint:gloves:not_worn",
+    class_map: {face shield: eye_protection, glove: gloves, goggle: eye_protection, no-glove: no_gloves,
                 no-goggle: "hint:eye:not_worn", no-face-shield: "hint:eye:not_worn"}
-    labels: [eye_protection, gloves]
+    labels: [eye_protection, gloves, no_gloves]
     missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, ear_protection, mask, person]
     images: unverified
     format: coco
@@ -499,8 +506,8 @@ sources:
     use: product
     source_group: other_public
     raw_classes: [glove, no_glove]
-    class_map: {glove: gloves, no_glove: "hint:gloves:not_worn"}
-    labels: [gloves]
+    class_map: {glove: gloves, no_glove: no_gloves}
+    labels: [gloves, no_gloves]
     missing: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, person]
     images: unverified
     format: coco
@@ -738,7 +745,7 @@ sources:
     use: product
     source_group: own_site
     region: india
-    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, person]
+    labels: [helmet, no_helmet, safety_shoes, improper_footwear, vest, harness, eye_protection, ear_protection, mask, gloves, no_gloves, person]
     format: coco   # labelled in CVAT / Label Studio to docs/DATASET-SCHEMA.md, exported as COCO
     download: {method: manual, page: "own upload to /workspace/eaacs-ppe/data/raw/own_site/"}
     needs_account: false

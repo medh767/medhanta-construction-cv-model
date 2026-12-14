@@ -106,7 +106,7 @@ def cmd_teacher_data(args: argparse.Namespace) -> None:
         raise SystemExit("no source labels this whole group; add a source or split the group")
     subprocess.run([sys.executable, str(REPO / "scripts/merge_and_split.py"), "--inputs", *map(str, filtered),
                     "--raw-root", args.raw_root, "--out", str(work)], check=True)
-    # merge_and_split writes all 11 categories; keep only the group's (the teacher's label space)
+    # merge_and_split writes every category; keep only the group's (the teacher's label space)
     for split in ("train", "valid", "test"):
         p = work / split / "_annotations.coco.json"
         d = load_coco(p)
