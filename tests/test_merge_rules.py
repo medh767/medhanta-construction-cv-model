@@ -46,6 +46,18 @@ class TestBlankRule(unittest.TestCase):
         ]
         self.assertEqual(merge.boxes_to_blank(anns, PERSON), [[400, 300, 40, 50]])
 
+    def test_kept_person_box_does_not_protect_ignore_boxes(self):
+        # re-check B2: an unsure shoe inside a labelled (or pseudo) worker box must still be blanked
+        anns = [
+            _ann(1, 1, PERSON, (80, 90, 80, 300)),                              # kept person box
+            _ann(2, 1, PERSON, (300, 90, 80, 300), pseudo=True, score=0.9),     # kept pseudo person
+            _ann(3, 1, BAD_SHOES, (85, 360, 20, 25), iscrowd=1, pseudo=True),   # inside person 1: blanked
+            _ann(4, 1, GLOVES, (320, 250, 20, 20), iscrowd=1, pseudo=True),     # inside person 2: blanked
+            _ann(5, 1, SHOES, (120, 365, 30, 25)),                              # human shoe
+            _ann(6, 1, SHOES, (125, 370, 20, 20), iscrowd=1, pseudo=True),      # touches the human shoe: kept
+        ]
+        self.assertEqual(merge.boxes_to_blank(anns, PERSON), [[85, 360, 20, 25], [320, 250, 20, 20]])
+
     def test_nothing_to_blank_without_ignore_boxes(self):
         self.assertEqual(merge.boxes_to_blank([_ann(1, 1, HELMET)], PERSON), [])
 

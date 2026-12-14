@@ -315,9 +315,11 @@ def boxes_to_blank(anns: list[dict], person_id: int) -> list[list[float]]:
     """Ignore boxes that may be painted grey (review R1).
 
     Never a person box (it would grey out the worker with his labelled helmet and shoes), and never
-    a box that touches a kept (non-ignore) label.
+    a box that touches a kept (non-ignore) PPE label. Kept person boxes do not count: after the
+    person teacher nearly every worker has one, and counting it would leave almost every unsure
+    shoe / glove / vest box unblanked, i.e. trained as background (re-check B2).
     """
-    kept = [a["bbox"] for a in anns if not a.get("iscrowd")]
+    kept = [a["bbox"] for a in anns if not a.get("iscrowd") and a["category_id"] != person_id]
     return [a["bbox"] for a in anns
             if a.get("iscrowd") and a["category_id"] != person_id and not any(_intersects(a["bbox"], k) for k in kept)]
 
