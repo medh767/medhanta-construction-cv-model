@@ -75,11 +75,12 @@ cd "$REPO"
 exec > >(tee -a "$LOG") 2>&1
 exec 9>"$RUNS/.lock"
 flock -n 9 || { echo "!! another run_large.sh is running on this box"; exit 1; }
+CURRENT=start
+HB_PID=""
+rm -f "$RUNS/RUN_DONE" "$RUNS/RUN_FAILED"
+trap on_exit EXIT
 [[ -f "$WS/.env" ]] && { set -a; . "$WS/.env"; set +a; }
 . "$WS/venv/bin/activate"
-
-CURRENT=start
-rm -f "$RUNS/RUN_DONE" "$RUNS/RUN_FAILED"
 MAIN_PID=$$
 ( exec 9>&-
   while kill -0 "$MAIN_PID" 2>/dev/null; do   # stops when the run dies, so a stale HEARTBEAT means trouble
@@ -89,7 +90,6 @@ MAIN_PID=$$
     sleep 300
   done ) &
 HB_PID=$!
-trap on_exit EXIT
 
 echo "== run_large.sh start $(date -u +%F' '%H:%M) UTC, code $(git rev-parse --short HEAD), POC=$POC"
 git rev-parse HEAD > "$RUNS/code_version.txt"
@@ -132,7 +132,7 @@ echo "== ALL DONE. Model: $RUNS/final/model.pth (+ model.onnx, thresholds.json, 
 # ------------------------------------------------------------------ plumbing
 on_exit() {
   local rc=$?
-  kill "$HB_PID" 2>/dev/null || true
+  [[ -n "${HB_PID:-}" ]] && kill "$HB_PID" 2>/dev/null || true
   local utc; utc=$(date -u +%FT%TZ)
   if [[ $rc -eq 0 && "$CURRENT" == "all" ]]; then
     printf 'stage=all code=0 utc=%s\n' "$utc" > "$RUNS/RUN_DONE"
