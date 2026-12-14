@@ -36,13 +36,20 @@ RUNS=$WS/runs
 STAGES=$RUNS/.stages
 # trusted clean sets: the judge is trained on them; they are never dropped whole
 CORE_SOURCES="ultralytics_construction_ppe,hard_hat_workers,hf_keremberke_hardhat,kaggle_css_snehilsanyal"
-# POC dataset choice (owner 14 Dec 2026): trusted sets ONLY, no probation sets.
-#   Ultralytics PPE (helmet, vest, shoes/no-boots, gloves), Hard Hat Workers, Hard-hat
-#   (Roboflow team), Construction Site Safety (Roboflow team, Kaggle copy), SHEL5K (if
-#   downloaded by hand). The noise check still removes their bad photos.
-POC_SOURCES="$CORE_SOURCES,shel5k"
+# POC dataset choice (owner 14 Dec 2026): trusted sets, plus probation sets ONLY for
+# shoes/chappal and gloves (in only if licence + noise check pass); no vest probation sets.
+#   trusted : Ultralytics PPE, Hard Hat Workers, Hard-hat (Roboflow team), Construction Site
+#             Safety (Roboflow team, Kaggle copy), SHEL5K (if downloaded by hand)
+#   probation, limited to these classes (SOURCE_CLASSES):
+#             rf_shoes_barefoot, rf_safety_shoes_ljsov -> safety_shoes, improper_footwear
+#             rf_glove_6wnaj -> gloves;  hf_keremberke_ppe -> footwear + gloves only
+POC_SOURCES="$CORE_SOURCES,shel5k,rf_shoes_barefoot,rf_safety_shoes_ljsov,rf_glove_6wnaj,hf_keremberke_ppe"
+SOURCE_CLASSES="rf_shoes_barefoot:safety_shoes+improper_footwear;rf_safety_shoes_ljsov:safety_shoes+improper_footwear;rf_glove_6wnaj:gloves;hf_keremberke_ppe:safety_shoes+improper_footwear+gloves"
 LOG=$RUNS/run_large.log
 POC=${POC:-1}
+[[ "$POC" == "1" ]] || SOURCE_CLASSES=""
+POC_PROBATION_EXCL=""
+[[ "$POC" == "1" ]] && POC_PROBATION_EXCL="rf_shoes_barefoot,rf_safety_shoes_ljsov,rf_glove_6wnaj,hf_keremberke_ppe"
 if [[ "$POC" == "1" ]]; then
   KEEP="helmet,no_helmet,vest,safety_shoes,improper_footwear,gloves,person"
   TEACHER_GROUPS="helmet vest person"; CV_GROUPS="footwear gloves"
@@ -128,7 +135,7 @@ noise_cv() {  # other groups: 2-fold cross-validation over every source that lab
 do_noise() {
   local g srcs
   for g in $TEACHER_GROUPS; do
-    srcs=$(python scripts/sources_for_group.py --group "$g" --exclude "$CORE_SOURCES")
+    srcs=$(python scripts/sources_for_group.py --group "$g" --exclude "$CORE_SOURCES${POC_PROBATION_EXCL:+,$POC_PROBATION_EXCL}")
     [[ -z "$srcs" ]] && { echo "noise $g: no candidate sources"; continue; }
     noise_teacher "$g" "$srcs" || noise_failed "$g" "$srcs"
   done
@@ -155,6 +162,7 @@ EOF
   for f in data/noise/*/flagged.json; do [[ -f "$f" ]] && drops+=(--drop-list "$f"); done
   echo "sources dropped as noisy: ${excl:-none}"
   python scripts/merge_and_split.py --out data/clean --commercial-only ${KEEP:+--keep-classes "$KEEP"} \
+    ${SOURCE_CLASSES:+--source-classes "$SOURCE_CLASSES"} \
     ${excl:+--exclude-sources "$excl"} "${drops[@]}"
   cat data/clean/split_report.json
 }

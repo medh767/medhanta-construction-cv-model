@@ -223,6 +223,9 @@ def main() -> None:
     ap.add_argument("--dup-dist", type=int, default=4, help="max pHash Hamming distance for a duplicate")
     ap.add_argument("--min-side", type=int, default=320, help="plan: width and height >= 320")
     ap.add_argument("--no-person", action="store_true", help="drop the person class from the detector data")
+    ap.add_argument("--source-classes", default="",
+                    help="per-source class limit, e.g. 'srcA:gloves;srcB:safety_shoes+improper_footwear': "
+                         "those sources give only these classes' boxes (probation sets)")
     ap.add_argument("--keep-classes", default="",
                     help="comma list (POC): keep only these classes' boxes, and only images that label one of "
                          "them; the category list stays whole so ids never shift")
@@ -238,6 +241,10 @@ def main() -> None:
     files = [Path(p) for p in args.inputs] if args.inputs else sorted(Path(args.coco_dir).glob("*.json"))
     exclude = {s for s in args.exclude_sources.split(",") if s}
     keep_ids = {cc.name_to_id[n] for n in args.keep_classes.split(",") if n}
+    src_ids: dict[str, set[int]] = {}
+    for part in [x for x in args.source_classes.split(";") if x.strip()]:
+        sid, names = part.split(":", 1)
+        src_ids[sid.strip()] = {cc.name_to_id[n] for n in names.split("+") if n}
     drop_files: set[str] = set()
     for dl in args.drop_list:
         drop_files.update(json.loads(Path(dl).read_text()))
@@ -263,6 +270,12 @@ def main() -> None:
                 continue
             if img.get("review_status") == "rejected" or img["file_name"] in drop_files:
                 continue
+            limit = src_ids.get(img.get("source_id"))
+            if limit is not None:
+                lab = limit & set(img.get("labelled_categories", []))
+                if not lab:
+                    continue
+                img = dict(img, labelled_categories=sorted(lab))
             if keep_ids:
                 lab = keep_ids & set(img.get("labelled_categories", []))
                 if not lab:
@@ -279,6 +292,10 @@ def main() -> None:
                 continue
             if keep_ids and a["category_id"] not in keep_ids:
                 continue
+            im_ = local[a["image_id"]]
+            if (keep_ids or im_.get("source_id") in src_ids) and a["category_id"] not in (
+                    set(im_.get("labelled_categories", [])) | set(im_.get("pseudo_labelled_categories", []))):
+                continue  # only boxes of classes this image labels (POC / probation limits)
             local_anns[a["image_id"]].append(a)
         for iid, img in local.items():
             by_file[img["file_name"]] = (img, local_anns[iid])
