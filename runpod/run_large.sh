@@ -176,7 +176,7 @@ train() {  # train <data> <out> [args]: fixed batch 16, 12 workers, no early sto
   local data=$1 out=$2; shift 2
   local resume=()
   [[ -f "$out/last.ckpt" ]] && resume=(--resume "$out/last.ckpt")
-  python train/train_rfdetr.py --data "$data" --output "$out" --batch-size 16 --grad-accum 1 \
+  python train/train_rfdetr.py --data "$data" --output "$out" --batch-size "${BATCH:-16}" --grad-accum "${ACCUM:-1}" \
     --num-workers 12 --no-early-stopping "$@" "${resume[@]}"
 }
 
@@ -242,7 +242,7 @@ do_smoke() {
   rm -rf data/smoke runs/smoke
   python scripts/make_subset.py --src data/base --out data/smoke --n 300
   python train/train_rfdetr.py --data data/smoke --output runs/smoke/train --variant large --resolution 1024 \
-    --epochs 1 --batch-size 16 --grad-accum 1 --num-workers 12 --no-early-stopping
+    --epochs 1 --batch-size "${BATCH:-16}" --grad-accum "${ACCUM:-1}" --num-workers 12 --no-early-stopping
   local w; w=$(best_ckpt runs/smoke/train)
   python eval/evaluate.py detector --gt data/smoke/test/_annotations.coco.json --weights "$w" \
     --out runs/smoke/eval --slice-by

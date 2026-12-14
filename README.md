@@ -186,3 +186,9 @@ delete them on request.
 ```bash
 python -m unittest discover -s tests -v     # pure-Python tests, no GPU or big libraries
 ```
+
+### Smaller GPU memory (e.g. RTX 5090, 32 GB)
+
+Keep the effective batch at 16 (the learning rate is set for it):
+`BATCH=8 ACCUM=2 bash /workspace/eaacs-ppe/runpod/run_large.sh` (or `BATCH=4 ACCUM=4`).
+The smoke stage shows whether it fits before any long run.
