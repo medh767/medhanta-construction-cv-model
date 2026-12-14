@@ -6,8 +6,9 @@
 #   WITH_YOLO=0 bash runpod/run_large.sh  # skip the YOLO26 comparison at the end
 #   POC=0 bash runpod/run_large.sh        # all 10 PPE classes instead of the 4-item POC
 #
-# POC (default, owner 14 Dec 2026): helmet, vest, safety shoes vs chappal/bare feet,
-# harness (+ person). Only sources labelling these are downloaded and checked.
+# POC (default, owner 14 Dec 2026): entry-gate items: helmet, vest, safety shoes vs chappal/bare feet,
+# gloves (+ person). Harness is put on at height, not at the gate: full model only. Only sources
+# labelling these are downloaded and checked.
 #
 # Needs: runpod/setup.sh done once (venv, code), /workspace/.env with the keys,
 # and a NETWORK VOLUME at /workspace (results must survive the pod stopping).
@@ -37,8 +38,8 @@ CORE_SOURCES="ultralytics_construction_ppe,hard_hat_workers,hf_keremberke_hardha
 LOG=$RUNS/run_large.log
 POC=${POC:-1}
 if [[ "$POC" == "1" ]]; then
-  KEEP="helmet,no_helmet,vest,safety_shoes,improper_footwear,harness,person"
-  TEACHER_GROUPS="helmet vest person"; CV_GROUPS="footwear harness"
+  KEEP="helmet,no_helmet,vest,safety_shoes,improper_footwear,gloves,person"
+  TEACHER_GROUPS="helmet vest person"; CV_GROUPS="footwear gloves"
 else
   KEEP=""
   TEACHER_GROUPS="helmet vest person"; CV_GROUPS="footwear gloves eye harness ear mask"
