@@ -44,15 +44,19 @@ See `docs/MODEL-PLAN.md`.
 ## Repo layout
 
 ```
-configs/   classes.yaml (10 PPE classes + person, mapping), sources.yaml (every dataset), zones.yaml
+configs/   classes.yaml (11 PPE classes incl. no_gloves + person, mapping), sources.yaml (every dataset), zones.yaml
 docs/      MODEL-PLAN.md, DATASET-SCHEMA.md, DATASETS.md
 eaacs_ppe/ shared code: config, COCO helpers, keypoint crops, fusion/tracking/zone rules, crop model
 scripts/   download_all.py (+ download_hf.py, download_roboflow.py, download_kaggle.sh, download_url.py),
-           convert_to_coco.py, merge_and_split.py, pseudo_label.py, make_crops.py
-train/     train_rfdetr.py, train_dfine.md, train_crop_classifiers.py
+           convert_to_coco.py, merge_and_split.py, pseudo_label.py, make_crops.py, noise_check.py,
+           check_licences.py, audit_labels.py, preflight.py, make_subset.py, estimate_hours.py,
+           pull_results.sh (training server side)
+train/     train_rfdetr.py, export_onnx.py, train_dfine.md, train_crop_classifiers.py
 infer/     pipeline.py  (frame/video -> per-worker JSON)
-eval/      evaluate.py  (detector mAP per class + per-person not_worn recall, sliced)
-runpod/    setup.sh
+eval/      evaluate.py  (detector mAP, thresholds at precision >= 0.95, test report with 95% CI,
+                         checkpoint choice, ONNX check, CPU latency), eval_crops.py
+compare/   YOLO26 comparison (not in the default run; WITH_YOLO=1)
+runpod/    setup.sh, run_large.sh (the whole round), README-hostinger.md
 tests/     unit tests for mapping, fusion, crops, split, dedupe (no GPU needed)
 ```
 
@@ -71,61 +75,76 @@ or in git:
 The list of things the owner must download by hand (Mendeley sets, own photos) is in
 `docs/DATASETS.md` > "What the owner must download himself".
 
-## Run on RunPod (one script, unattended)
+## Run on the GPU box (one script, one planned stop)
 
-Owner decisions (Dec 2026): **RF-DETR Large @1024** for the product, and **only clean data**:
-every dataset is checked image by image (`scripts/noise_check.py`) and noisy images or
-whole noisy sources are left out. Roboflow licences are read from the download itself
-(`scripts/check_licences.py`); no licence line means the set stays out.
+Owner decisions (Dec 2026): **RF-DETR Large @1024** for the product, **maximum accuracy from the
+sources fixed in `configs/sources.yaml`**, commercial licences only, YOLO26 left out (14 Dec).
+The recipe and its reasons: [`docs/REVIEW-plan-2026-12-14.md`](docs/REVIEW-plan-2026-12-14.md).
+The box: Hostinger GPU (RTX PRO 6000, 16 cores, 32 GB, 300 GB, Ubuntu 24.04), see
+[`runpod/README-hostinger.md`](runpod/README-hostinger.md); a RunPod pod works the same way.
 
-1. **Network Volume** (Storage > New Network Volume): 150 GB, a data centre with RTX 4090.
-   Results must live on it: a pod's container disk is wiped when the pod stops.
-2. **Pod**: 1x RTX 4090, **16+ vCPU if offered** (8 vCPU kept the GPU only ~40% busy),
-   template RunPod PyTorch (not "Deprecated"), volume at `/workspace`, container disk 30 GB.
-   Add your Mac's SSH public key under Settings > SSH Public Keys first.
-3. **Keys** (in the pod terminal; hidden while you paste):
+1. **Keys** (on the box, as root; hidden while you paste):
    ```bash
+   mkdir -p /workspace && cd /workspace
    read -rsp "GitHub token: " a; echo; read -rsp "Roboflow key: " b; echo; read -rsp "Kaggle token: " c; echo; read -rsp "HF token (or Enter): " d; echo
    printf 'GITHUB_TOKEN=%s\nROBOFLOW_API_KEY=%s\nKAGGLE_API_TOKEN=%s\nHF_TOKEN=%s\n' "$a" "$b" "$c" "$d" > /workspace/.env; chmod 600 /workspace/.env; unset a b c d
    ```
-4. **Code + setup** (once):
+2. **Code + setup** (once; stops if the NVIDIA driver is older than 570; adds 16 GB swap):
    ```bash
    set -a; . /workspace/.env; set +a
    git -c credential.helper='!f() { echo username=x-access-token; echo "password=${GITHUB_TOKEN}"; }; f' \
      clone https://github.com/medh767/medhanta-construction-cv-model.git /workspace/eaacs-ppe
-   bash /workspace/eaacs-ppe/runpod/setup.sh --no-data
+   bash /workspace/eaacs-ppe/runpod/setup.sh
    ```
-5. **Optional manual sets**: Mendeley (SHEL5K etc., see `docs/DATASETS.md`) into
-   `/workspace/data/raw/<source id>/`.
-6. **Run everything** inside tmux, then close the laptop:
+3. **Manual set**: SHEL5K from Mendeley (see `docs/DATASETS.md`) into `/workspace/data/raw/shel5k/`.
+   Without it the run continues and the preflight report says it is missing.
+4. **Pull cron on the training server** (copies small results every 15 min, writes `ALERT`):
+   ```bash
+   */15 * * * * flock -n /tmp/eaacs-pull.lock /root/eaacs-ppe/scripts/pull_results.sh root@<gpu-ip> <port> <run> >> /root/eaacs-ppe-results/<run>.pull.log 2>&1
+   ```
+5. **Run** inside tmux, then close the laptop:
    ```bash
    tmux new -s work
    bash /workspace/eaacs-ppe/runpod/run_large.sh
    ```
-   Default is the **4-item entry-gate POC** (helmet, vest, safety shoes vs chappal/bare feet, gloves;
-   `POC=0` for all 10 classes). Stages: download > licences > convert > core judge > noise check > clean merge >
-   Large training > eval > YOLO26 comparison (`WITH_YOLO=0` skips it). Each stage
-   is remembered; rerun the same command to continue after any stop. **The pod stops
-   itself at the end or on an error**, so there is no idle GPU cost. Log:
-   `/workspace/runs/run_large.log`.
+   Default is the **4-item entry-gate POC** (helmet, vest, safety shoes vs open shoes / bare feet,
+   gloves vs bare hands, + person; `POC=0` for all classes). Stages: download > licences > convert >
+   audits (helmet boxes, footwear / gloves contact sheets) > split > preflight > smoke >
+   **GO gate** > noise check > teachers + pseudo-labels > clean merge > Large 50 epochs >
+   checkpoint choice > refinement > thresholds + test report > ONNX export + check > feet / hands
+   crop classifiers. Each stage is remembered; rerun the same command to continue after any stop.
+   Log: `/workspace/runs/run_large.log`; at the end `runs/RUN_DONE` or `runs/RUN_FAILED`
+   (stage + exit code).
+6. **GO gate** (about 1-2 h after the start): the run writes `runs/PREFLIGHT_READY` and waits
+   without GPU work. Look at `runs/preflight/preflight.txt`, `runs/audit/` (class list, contact
+   sheets, helmet check) and `runs/smoke/estimate.txt` (measured hours), then on the box:
+   `touch /workspace/runs/GO`. After a config fix pushed to git: `touch /workspace/runs/RECHECK`
+   (pulls the code, redoes convert..preflight). To stop: `touch /workspace/runs/ABORT`.
+   A preflight failure ends the run with `RUN_FAILED stage=preflight`; fix it, then
+   `RECHECK=1 bash /workspace/eaacs-ppe/runpod/run_large.sh`.
+7. **Noise gate** (only if needed): if the noise verdicts would remove > 30% of a POC class, the
+   run writes `runs/NOISE_DECISION_NEEDED` and waits for `runs/NOISE_ACCEPT` or `runs/NOISE_IGNORE`.
+8. When `RUN_DONE` appears and the last pull is done: **delete the instance** (idle GPUs cost).
 
-## Cost (measured on an RTX 4090, $0.91/h, 11 Dec 2026)
+## Cost (estimate; the smoke stage measures it)
 
-Measured: RF-DETR Small @512 = 4 min per epoch, Medium @640 = 6 min per epoch on
-13.5k images (8 vCPU, GPU ~40% busy). Large @1024 is an estimate from those.
+RTX PRO 6000 at $0.78/h. Assumes about 25-30 images/s for Large@1024 with 12 workers and a clean
+train set of about 25k images; both unmeasured. The smoke stage measures the real speed and
+writes the corrected total to `runs/smoke/estimate.txt` before the GO gate.
 
-| Stage | Hours (estimate) | Cost |
-|---|---|---|
-| Download + licences + convert | 1-1.5 | ~$1.5 |
-| Core judge (Medium @640, 15 epochs) | 1.5 | ~$1.5 |
-| Noise check (6 groups x 2 small folds) | 2-3 | ~$2.5 |
-| **RF-DETR Large @1024, 40 epochs** | **10-15** | **~$9-14** |
-| Eval | 0.5 | ~$0.5 |
-| YOLO26-L @1024 comparison (optional) | 6-8 | ~$6-7 |
-| **Whole round** | **~22-30 h** | **~$20-27** + volume ~$10/month |
+| Stage | Hours (estimate) |
+|---|---|
+| Setup, download, licences, convert, audits, preflight, smoke | 1 |
+| Noise check: footwear + gloves, 2 folds each, Medium@1024, 12 epochs | 3 |
+| Teachers: helmet, vest, footwear, gloves (Medium@1024, 15 epochs); person = stock COCO model | 5-6 |
+| Pseudo-labels, merge | 1 |
+| **RF-DETR Large@1024, 50 epochs, cosine** | **14** (10-20) |
+| Refinement: the student relabels, 15 epochs at low LR | 5 |
+| Eval, thresholds, ONNX export and check | 1 |
+| **Main recipe** | **about 32 h (24-45), about $25 ($19-35)** |
+| Feet / hands crop classifiers (O2, runs last) | +3-5, about +$3-4 |
 
-Keep the credit above the whole round plus a margin: when the balance runs out,
-RunPod stops the pod.
+Keep credit for about 60 hours (about $50): when the balance runs out, the instance is deleted.
 
 ## Licences
 

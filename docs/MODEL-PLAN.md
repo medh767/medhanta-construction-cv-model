@@ -32,7 +32,7 @@ This costs about 2x inference time.
 20% overlap) plus one full-frame pass, merged with per-class NMS. Use it on CCTV frames
 larger than about 1.3x the model input.
 
-Classes: the 10 PPE categories plus `person` (11). The detector's person boxes rescue
+Classes: the 11 PPE categories (incl. `no_gloves`, bare hands) plus `person` (12). The detector's person boxes rescue
 far workers that the pose model's person detector misses.
 
 ## Stage B: body points (not trained at first)
@@ -49,6 +49,13 @@ model-zoo terms or fine-tune RTMPose on COCO only, which is CC BY 4.0 annotation
 Marked as an open item.
 
 ## Stage C: part-crop classifiers (trained)
+
+**First round (POC, review O2): no pose model.** While the RTMPose licence is open,
+`scripts/make_crops.py --mode box` (the default) cuts **feet** (bottom ~20% of the person box,
+widened) and **hands** (middle band, widened) straight from the person box; feet touching the
+image bottom are `not_visible`. Only the feet (footwear) and hands (gloves) classifiers are
+trained, with EVA-02 Small (MIT), and `eval/eval_crops.py` scores them alone and inside the
+per-person decision. The keypoint crops below (`--mode pose`) are the later full version.
 
 From the keypoints, `eaacs_ppe/keypoints.py` cuts high-resolution crops from the
 **original frame**, not the resized detector input:
@@ -138,23 +145,31 @@ vests. The code handles this in three layers.
    - evaluation (`eval/evaluate.py` scores class *c* only on images that label *c*)
    - crop labels (rule 4 above is used only when the item is labelled)
    - pseudo-labelling (which images need which teacher)
-2. **Teacher-student pseudo-labelling** (`scripts/pseudo_label.py`):
-   - For each class group (`configs/classes.yaml` `teacher_groups`), train a teacher only
-     on images whose source labels the whole group. Teachers are RF-DETR Medium @ 1024
-     on commercial-OK data only.
-   - Calibrate a per-class score where precision ≥ 0.95 on the teacher's val split.
-   - Run the teacher on the other sources. Boxes above the threshold are added as
+2. **Teacher-student pseudo-labelling** (`scripts/pseudo_label.py`, review R1):
+   - Teachers for helmet, vest, footwear and gloves (`configs/classes.yaml` `teacher_groups`),
+     each trained only on images whose source labels the whole group, with the same
+     `data/split_map.json` as the main model (no test image is ever a teacher's train image).
+     RF-DETR Medium @ 1024, 15 epochs, commercial-OK data only; probation sources count for
+     footwear and gloves only.
+   - The **person** teacher is not trained: the stock COCO RF-DETR Large checkpoint
+     (Apache-2.0) already knows `person`; it is only calibrated.
+   - Calibrate a per-class score where precision >= 0.95 on the teacher's valid split.
+   - Run the teacher on the images that do not label its classes (`--source-classes` limits
+     what a probation source is trusted for). Boxes above the threshold are added as
      `pseudo: true` (with score and teacher name).
-   - Boxes between 0.3 and the threshold become **ignore regions**. Then train the
-     student (the main detector) on the filled data.
-   - TODO items in the script: TTA, two-teacher agreement, a 100-box hand audit per
-     class, and a second noisy-student round.
-3. **Ignore-region option.** An uncertain box is stored with `iscrowd: 1`.
-   - RF-DETR and D-FINE both drop `iscrowd=1` boxes from the training targets, so they
-     are never learned as objects.
-   - `merge_and_split.py --blank-ignore` also paints those regions grey in a copy of
-     the image. The detector then never sees the uncertain object as background either.
-   - pycocotools treats them as "don't care" in evaluation.
+   - Boxes between 0.3 and the threshold become **ignore boxes** (`iscrowd: 1`).
+   - After the main model: a **refinement round** (O5): the student relabels the same images,
+     then 15 epochs at a low learning rate on the same split map.
+3. **Ignore boxes.** An uncertain box is stored with `iscrowd: 1`.
+   - RF-DETR and D-FINE drop `iscrowd=1` boxes from the training targets. Dropping a box
+     does **not** make it "don't care": the pixels stay in the image and, with no target
+     there, the detector learns them as **background**. So the ignore box only helps if
+     the region is also hidden from the loss.
+   - That is what `merge_and_split.py --blank-ignore` does (the default run uses it): it
+     paints ignore regions grey in a copy of the **train** image (valid and test are never
+     changed). It never blanks a person box (that would grey out the worker with his
+     labelled helmet and shoes) and never a box that overlaps a kept label.
+   - In evaluation pycocotools and `eval/evaluate.py` treat ignore boxes as "don't care".
    - A stronger variant, not implemented, is a per-image class mask in the detection
      loss (federated loss): the classification loss is only computed for
      `labelled_categories ∪ pseudo_labelled_categories`. It needs a patch to RF-DETR's
@@ -162,26 +177,45 @@ vests. The code handles this in three layers.
 
 ## Evaluation (`eval/evaluate.py`)
 
+- **One split for every stage** (review R6): the first merge writes `data/split_map.json`
+  (site -> split); teachers, noise folds, the clean merge and the refinement all reuse it.
+  The split is stratified on **human** labels only (never pseudo-labels), and near-duplicate
+  images across sources (pHash distance <= 10) are kept in one split.
 - **Split by site or source**, never by image (`merge_and_split.py`). Use
   `--test-sources` to hold out whole own sites as the final "new site" test.
+- **Checkpoint choice** on valid only: best_total, best_ema and last_ema are scored by
+  `evaluate.py select`; the test split is used once, for the final report.
+- **Operating point** (review R7): per-class score thresholds where precision >= 0.95 on
+  valid (`evaluate.py thresholds`); the test report gives recall and precision at those
+  thresholds with 95% bootstrap intervals (resampled by image) and image-level presence
+  (`evaluate.py report`). Flip TTA is kept only if it raises valid recall at that precision.
 - **Detector:** mAP@0.5 and mAP@0.5:0.95 per class, sliced by source, site_type,
   lighting and other image fields.
+- **Shipped model check:** ONNX export at 1024, ONNX-vs-torch AP within 0.005 per class, CPU
+  latency (report only).
 - **Per person (main number):** `not_worn` recall per item. This is the share of real
   violations caught. Target ≥ 0.90 for helmet and vest. The report also gives
   not_worn precision, false alarms on worn, and the full 3x3 confusion. It is sliced
   by **distance** (near/mid/far), **lighting**, **clothing** (saree, dhoti...),
-  site_type and source.
+  site_type and source. `eval/eval_crops.py` gives the same per-person numbers for
+  footwear and gloves three ways: detector only, crop classifier only, detector + crop.
 - Own Indian photos must be in val and test from day one. Public data has no saree,
   chappal or bamboo scaffolding.
 
-## Training order (first round)
+## Training order (first round, `runpod/run_large.sh`)
 
-1. Smoke test: 1 epoch on a 2,000-image subset, all scripts end to end (about 30 min).
-2. Teachers: helmet, vest, footwear, person first (biggest gaps); then gloves, eye,
-   mask, ear, harness.
-3. Pseudo-label, merge (commercial-only for the product), then train RF-DETR-L @ 1024 (main).
-4. D-FINE-L @ 1024 on the same split (comparison).
-5. Crops, then the four crop classifiers.
-6. Pipeline on test, then `evaluate.py persons`. Compare: A alone, A+C, A+D-FINE (WBF)+C.
-7. Report per-item not_worn recall by distance, lighting and clothing. Weak slices tell
-   us what own photos to collect next.
+1. Download, licence check, convert; CPU audits (helmet box convention SHEL5K vs Hard Hat
+   Workers with automatic remap; footwear / gloves class list and contact sheets).
+2. First merge on human labels -> `data/split_map.json`; preflight (hard failures).
+3. Smoke stage: Large@1024 on 300 images, 1 epoch, predict, evaluate, ONNX export; it
+   measures the speed and corrects the hour estimate. **Then the run waits for GO.**
+4. Noise check (footwear, gloves; 2-fold CV at 1024); stop if > 30% of a class would go.
+5. Teachers (helmet, vest, footwear, gloves) + stock COCO person teacher; pseudo-labels.
+6. Clean merge (same split map, blank-ignore, rare-class repeats), RF-DETR-L @ 1024,
+   50 epochs, cosine LR, batch 16, mild augmentation, no early stopping.
+7. Checkpoint choice on valid; refinement round; choice again.
+8. Thresholds on valid, test report, flip-TTA check, ONNX export + check, CPU latency.
+9. Crops (person-box feet / hands), then the feet and hands crop classifiers, scored per person.
+10. Report per-item not_worn recall by distance, lighting and clothing. Weak slices tell
+    us what own photos to collect next. (D-FINE-L and YOLO26 comparisons are not in the
+    default run.)
