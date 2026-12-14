@@ -71,112 +71,60 @@ or in git:
 The list of things the owner must download by hand (Mendeley sets, own photos) is in
 `docs/DATASETS.md` > "What the owner must download himself".
 
-## Run on RunPod, step by step
+## Run on RunPod (one script, unattended)
 
-1. **Create a Network Volume:** RunPod > Storage > New Network Volume, 150 GB, in a
-   data centre that has A100 or H100. It costs about $10 per month and keeps data and
-   results between pods.
-2. **Start a pod:** Pods > Deploy:
-   - GPU: **1x H100 80GB** (or A100 80GB)
-   - template: **RunPod PyTorch 2.x**
-   - attach the volume at `/workspace`
-   - container disk: 30 GB
-3. **Open the web terminal** and create the key file:
+Owner decisions (Dec 2026): **RF-DETR Large @1024** for the product, and **only clean data**:
+every dataset is checked image by image (`scripts/noise_check.py`) and noisy images or
+whole noisy sources are left out. Roboflow licences are read from the download itself
+(`scripts/check_licences.py`); no licence line means the set stays out.
+
+1. **Network Volume** (Storage > New Network Volume): 150 GB, a data centre with RTX 4090.
+   Results must live on it: a pod's container disk is wiped when the pod stops.
+2. **Pod**: 1x RTX 4090, **16+ vCPU if offered** (8 vCPU kept the GPU only ~40% busy),
+   template RunPod PyTorch (not "Deprecated"), volume at `/workspace`, container disk 30 GB.
+   Add your Mac's SSH public key under Settings > SSH Public Keys first.
+3. **Keys** (in the pod terminal; hidden while you paste):
    ```bash
-   nano /workspace/.env      # paste the lines from "Accounts and keys", save
-   chmod 600 /workspace/.env
+   read -rsp "GitHub token: " a; echo; read -rsp "Roboflow key: " b; echo; read -rsp "Kaggle token: " c; echo; read -rsp "HF token (or Enter): " d; echo
+   printf 'GITHUB_TOKEN=%s\nROBOFLOW_API_KEY=%s\nKAGGLE_API_TOKEN=%s\nHF_TOKEN=%s\n' "$a" "$b" "$c" "$d" > /workspace/.env; chmod 600 /workspace/.env; unset a b c d
    ```
-4. **Install and download** (about 20 to 40 minutes; about 5 GB without keys, more
-   with keys):
+4. **Code + setup** (once):
    ```bash
    set -a; . /workspace/.env; set +a
-   # the token is read by git's credential helper, not typed on the command line
    git -c credential.helper='!f() { echo username=x-access-token; echo "password=${GITHUB_TOKEN}"; }; f' \
      clone https://github.com/medh767/medhanta-construction-cv-model.git /workspace/eaacs-ppe
-   bash /workspace/eaacs-ppe/runpod/setup.sh
+   bash /workspace/eaacs-ppe/runpod/setup.sh --no-data
    ```
-5. **Copy in the manual downloads** (Mendeley sets, own photos) to
-   `/workspace/data/raw/<source id>/`. The source ids are in `configs/sources.yaml`.
-6. **Convert, clean, split:**
+5. **Optional manual sets**: Mendeley (SHEL5K etc., see `docs/DATASETS.md`) into
+   `/workspace/data/raw/<source id>/`.
+6. **Run everything** inside tmux, then close the laptop:
    ```bash
-   . /workspace/venv/bin/activate && cd /workspace/eaacs-ppe
-   python scripts/convert_to_coco.py --all
-   python scripts/merge_and_split.py --out data/merged --commercial-only
-   cat data/merged/split_report.json      # boxes per class: compare with the plan's targets
+   tmux new -s work
+   bash /workspace/eaacs-ppe/runpod/run_large.sh
    ```
-7. **Smoke test** (about 15 minutes; it checks everything works and prints images per second):
-   ```bash
-   python train/train_rfdetr.py --data data/merged --output runs/smoke --epochs 1 --variant small --resolution 512
-   ```
-8. **Teachers and pseudo-labels.** Repeat for each group: helmet, vest, footwear,
-   person, gloves, eye, mask, ear, harness.
-   ```bash
-   python scripts/pseudo_label.py teacher-data --group vest
-   python train/train_rfdetr.py --data data/teacher/vest --output runs/teacher_vest --variant medium --resolution 1024 --epochs 20
-   python scripts/pseudo_label.py calibrate --group vest --weights runs/teacher_vest/checkpoint_best_total.pth
-   python scripts/pseudo_label.py apply --group vest --weights runs/teacher_vest/checkpoint_best_total.pth
-   ```
-   Then merge again:
-   ```bash
-   python scripts/merge_and_split.py --out data/merged --commercial-only --blank-ignore
-   ```
-9. **Main detector** (run inside `tmux` so it survives a closed browser):
-   ```bash
-   tmux new -s train
-   python train/train_rfdetr.py --data data/merged --output runs/rfdetr_l_1024 --epochs 40
-   ```
-   If the pod stops, resume with `--resume runs/rfdetr_l_1024/last.ckpt`.
-10. **Comparison detector:** follow `train/train_dfine.md`.
-11. **Crop classifiers:**
-    ```bash
-    python scripts/make_crops.py --merged data/merged
-    for r in head torso hands feet; do python train/train_crop_classifiers.py --region $r; done
-    ```
-12. **Evaluate:**
-    ```bash
-    python eval/evaluate.py detector --gt data/merged/test/_annotations.coco.json \
-        --weights runs/rfdetr_l_1024/checkpoint_best_total.pth --out runs/eval_rfdetr
-    python infer/pipeline.py --source data/merged/test --detector runs/rfdetr_l_1024/checkpoint_best_total.pth \
-        --crops-dir runs --tile --out runs/test_workers.jsonl
-    python eval/evaluate.py persons --gt data/merged/test/_annotations.coco.json \
-        --pred runs/test_workers.jsonl --out runs/eval_persons
-    ```
-13. **Stop the pod** when a run ends: Pods > Stop. Results stay on the volume. Copy
-    the weights home with `runpodctl send` or the file browser.
+   Stages: download > licences > convert > core judge > noise check > clean merge >
+   Large training > eval > YOLO26 comparison (`WITH_YOLO=0` skips it). Each stage
+   is remembered; rerun the same command to continue after any stop. **The pod stops
+   itself at the end or on an error**, so there is no idle GPU cost. Log:
+   `/workspace/runs/run_large.log`.
 
-Colab works for the smoke test and the crop classifiers. It is not good for the
-30-hour detector run, because sessions end after about 24 hours at most.
+## Cost (measured on an RTX 4090, $0.91/h, 11 Dec 2026)
 
-## Cost estimate per run
+Measured: RF-DETR Small @512 = 4 min per epoch, Medium @640 = 6 min per epoch on
+13.5k images (8 vCPU, GPU ~40% busy). Large @1024 is an estimate from those.
 
-Prices are RunPod per hour, read on 11 Dec 2026:
-- A100 SXM 80GB: $2.19 Secure / $1.39 Community
-- H100 SXM 80GB: $4.39 Secure / $2.69 Community
-- H100 PCIe: $2.89 / $1.99
+| Stage | Hours (estimate) | Cost |
+|---|---|---|
+| Download + licences + convert | 1-1.5 | ~$1.5 |
+| Core judge (Medium @640, 15 epochs) | 1.5 | ~$1.5 |
+| Noise check (6 groups x 2 small folds) | 2-3 | ~$2.5 |
+| **RF-DETR Large @1024, 40 epochs** | **10-15** | **~$9-14** |
+| Eval | 0.5 | ~$0.5 |
+| YOLO26-L @1024 comparison (optional) | 6-8 | ~$6-7 |
+| **Whole round** | **~22-30 h** | **~$20-27** + volume ~$10/month |
 
-Network volumes need Secure Cloud.
-
-Hours are **estimates (±50%)** for about 50,000 training images. The smoke test prints
-the real images per second; correct the table after it.
-
-| Run | A100 80GB hours | H100 SXM hours | A100 cost (Secure) | H100 cost (Secure) |
-|---|---|---|---|---|
-| Smoke test (1 epoch, small model) | 0.5 | 0.3 | $1 | $1 |
-| Teachers, about 6 groups (Medium @1024, 20 epochs) | 10 | 5.5 | $22 | $24 |
-| Pseudo-label inference | 3.5 | 2 | $8 | $9 |
-| **RF-DETR-L @1024, 40 epochs (main)** | **56** | **29** | **$123** | **$127** |
-| D-FINE-L @1024, 50 epochs (comparison) | 45 | 24 | $99 | $105 |
-| Pose + crops + 4 crop classifiers (EVA-02-B, 15 epochs) | 12 | 6.5 | $26 | $29 |
-| Evaluation + pipeline on test | 1 | 0.5 | $2 | $2 |
-| **Whole first round** | **about 128 h** | **about 68 h** | **about $280** | **about $300** |
-
-- Community Cloud is about 35% cheaper (about $180 for the round), but pods can be
-  taken back, so use `--resume`.
-- The H100 costs about the same per run but finishes in about half the time: about
-  3 days of compute for the whole round, versus about 5.5 on A100.
-- **Cheaper first look** (about $60): skip D-FINE, train RF-DETR-L at 704 px for 25
-  epochs, and train only the helmet, vest and footwear teachers.
-- Volume: 150 GB x $0.07 = about $10.50 per month.
+Keep the credit above the whole round plus a margin: when the balance runs out,
+RunPod stops the pod.
 
 ## Licences
 

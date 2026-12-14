@@ -13,8 +13,9 @@ Steps
     found with multi-index hashing (no O(n^2) loop). One image per cluster is
     kept: own_site > commercial OK > more labelled categories > more boxes
  4. split by GROUP (site_id), never by image: frames of one site / video stay
-    together. Groups are assigned greedily per source so every source shows
-    up in val and test. --test-sources / --val-sources hold out whole sources
+    together. Groups are assigned per source, class-aware (rare classes are
+    spread over train/valid/test), so every source and class shows up in val
+    and test. --drop-list leaves out images noise_check.py flagged. --test-sources / --val-sources hold out whole sources
     (best test of "new site" generalisation).
  5. write the split folders and split_report.json (boxes per class and split)
 
@@ -142,25 +143,50 @@ def _stable_hash(s: str) -> int:
 
 
 def assign_splits(images: list[dict], ratios: tuple[float, float, float],
-                  test_sources: set[str], val_sources: set[str]) -> dict[str, str]:
-    """Return {site_id: split}. Greedy per source on group sizes, deterministic."""
-    by_source: dict[str, Counter] = defaultdict(Counter)
+                  test_sources: set[str], val_sources: set[str],
+                  anns_by_file: dict[str, list[dict]] | None = None) -> dict[str, str]:
+    """Return {site_id: split}. Deterministic, per source, by group (site_id).
+
+    With anns_by_file, the split is class-aware (iterative stratification): groups
+    holding the rarest classes are placed first, each into the split whose
+    per-class quota is furthest from full, so a rare class such as goggles is
+    spread over train/valid/test instead of landing in one split by chance.
+    Every class weighs the same, whatever its total, plus the image count.
+    """
+    by_source: dict[str, dict[str, Counter]] = defaultdict(lambda: defaultdict(Counter))
     for img in images:
-        by_source[img["source_id"]][img["site_id"]] += 1
+        vec = by_source[img["source_id"]][img["site_id"]]
+        vec["__images__"] += 1
+        if anns_by_file is not None:
+            for a in anns_by_file.get(img["file_name"], []):
+                if not a.get("iscrowd"):
+                    vec[a["category_id"]] += 1
     out: dict[str, str] = {}
     for sid, groups in by_source.items():
         if sid in test_sources or sid in val_sources:
             for g in groups:
                 out[g] = "test" if sid in test_sources else "valid"
             continue
-        total = sum(groups.values())
-        target = {s: r * total for s, r in zip(SPLITS, ratios)}
-        have = dict.fromkeys(SPLITS, 0.0)
-        for g, n in sorted(groups.items(), key=lambda kv: (-kv[1], _stable_hash(kv[0]))):
-            # split with the largest remaining deficit (relative); train wins ties
-            split = max(SPLITS, key=lambda s: ((target[s] - have[s]) / (target[s] or 1), s == "train"))
+        total: Counter = Counter()
+        for vec in groups.values():
+            total.update(vec)
+        target = {s: {d: r * n for d, n in total.items()} for s, r in zip(SPLITS, ratios)}
+        have = {s: Counter() for s in SPLITS}
+
+        def rarest(vec: Counter) -> float:
+            return min((total[d] for d in vec if d != "__images__"), default=float("inf"))
+
+        order = sorted(groups.items(),
+                       key=lambda kv: (rarest(kv[1]), -kv[1]["__images__"], _stable_hash(kv[0])))
+        for g, vec in order:
+            def need(s: str) -> float:
+                # share of this split's quota still open, per class; rare classes weigh more
+                return sum((n / total[d]) * (target[s][d] - have[s][d]) / (target[s][d] or 1)
+                           for d, n in vec.items())
+            # split with the largest weighted remaining quota; train wins ties
+            split = max(SPLITS, key=lambda s: (need(s), s == "train"))
             out[g] = split
-            have[split] += n
+            have[split].update(vec)
     return out
 
 
@@ -189,6 +215,8 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--commercial-only", action="store_true", help="drop images with commercial_use_ok != yes")
     ap.add_argument("--exclude-sources", default="", help="comma list of source ids to leave out")
+    ap.add_argument("--drop-list", action="append", default=[],
+                    help="json list of raw file_names to leave out (noise_check.py flagged.json); repeatable")
     ap.add_argument("--test-sources", default="", help="comma list: whole sources go to test")
     ap.add_argument("--val-sources", default="", help="comma list: whole sources go to valid")
     ap.add_argument("--ratios", default="0.8,0.1,0.1")
@@ -206,6 +234,11 @@ def main() -> None:
     out = Path(args.out)
     files = [Path(p) for p in args.inputs] if args.inputs else sorted(Path(args.coco_dir).glob("*.json"))
     exclude = {s for s in args.exclude_sources.split(",") if s}
+    drop_files: set[str] = set()
+    for dl in args.drop_list:
+        drop_files.update(json.loads(Path(dl).read_text()))
+    if drop_files:
+        print(f"drop list: {len(drop_files)} flagged images left out")
     ratios = tuple(float(x) for x in args.ratios.split(","))
     assert len(ratios) == 3 and abs(sum(ratios) - 1) < 1e-6, "--ratios must be 3 numbers summing to 1"
 
@@ -224,7 +257,7 @@ def main() -> None:
                 continue
             if min(img["width"], img["height"]) < args.min_side:
                 continue
-            if img.get("review_status") == "rejected":
+            if img.get("review_status") == "rejected" or img["file_name"] in drop_files:
                 continue
             local[img["id"]] = img
         local_anns: dict[int, list[dict]] = defaultdict(list)
@@ -256,7 +289,8 @@ def main() -> None:
     # 4. split
     split_of_site = assign_splits(images, ratios,
                                   {s for s in args.test_sources.split(",") if s},
-                                  {s for s in args.val_sources.split(",") if s})
+                                  {s for s in args.val_sources.split(",") if s},
+                                  anns_by_file)
 
     # 5. write
     report: dict[str, Any] = {s: {"images": 0, "boxes": Counter(), "sources": Counter()} for s in SPLITS}

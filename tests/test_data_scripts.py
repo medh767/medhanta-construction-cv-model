@@ -134,6 +134,50 @@ class TestSplit(unittest.TestCase):
         split = merge.assign_splits(imgs, (0.8, 0.1, 0.1), test_sources={"own_site"}, val_sources=set())
         self.assertEqual(split["own:a"], "test")
 
+    def test_rare_class_reaches_every_split(self):
+        # 300 groups; only 12 hold the rare class 7, all of them small
+        imgs, anns = [], {}
+        for g in range(300):
+            for k in range(3):
+                fn = f"{g}_{k}"
+                imgs.append({"source_id": "s1", "site_id": f"s1:g{g}", "file_name": fn})
+                anns[fn] = [{"category_id": 1}] + ([{"category_id": 7}] if g % 25 == 0 else [])
+        split = merge.assign_splits(imgs, (0.8, 0.1, 0.1), set(), set(), anns)
+        rare = {split[f"s1:g{g}"] for g in range(0, 300, 25)}
+        self.assertEqual(rare, {"train", "valid", "test"})
+        n_train = sum(1 for i in imgs if split[i["site_id"]] == "train")
+        self.assertAlmostEqual(n_train / len(imgs), 0.8, delta=0.03)
+
+
+noise = load_script("noise_check")
+
+
+class TestNoiseCheck(unittest.TestCase):
+    def test_clean_image_not_flagged(self):
+        labels = [(5, [0, 0, 10, 10]), (5, [20, 20, 30, 30])]
+        preds = [(5, [0, 0, 10, 11], 0.9), (5, [20, 21, 30, 30], 0.8)]
+        r = noise.judge_image(labels, preds, 0.3, 0.6)
+        self.assertEqual((r["confirmed"], r["unconfirmed"], r["missing"]), (2, 0, 0))
+        self.assertFalse(noise.is_flagged(r, 2))
+
+    def test_missing_labels_flagged(self):
+        labels = [(5, [0, 0, 10, 10])]
+        preds = [(5, [0, 0, 10, 10], 0.9), (5, [50, 50, 60, 60], 0.95), (5, [80, 80, 90, 90], 0.7)]
+        r = noise.judge_image(labels, preds, 0.3, 0.6)
+        self.assertEqual(r["missing"], 2)
+        self.assertTrue(noise.is_flagged(r, 2))
+
+    def test_wrong_labels_flagged(self):
+        labels = [(5, [0, 0, 10, 10]), (5, [40, 40, 50, 50]), (5, [70, 70, 80, 80])]
+        preds = [(5, [0, 0, 10, 10], 0.9), (6, [40, 40, 50, 50], 0.9)]  # other class at box 2
+        r = noise.judge_image(labels, preds, 0.3, 0.6)
+        self.assertEqual(r["unconfirmed"], 2)
+        self.assertTrue(noise.is_flagged(r, 2))
+
+    def test_low_score_does_not_confirm(self):
+        r = noise.judge_image([(5, [0, 0, 10, 10])], [(5, [0, 0, 10, 10], 0.1)], 0.3, 0.6)
+        self.assertEqual(r["confirmed"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

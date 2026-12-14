@@ -72,6 +72,12 @@ class Converter:
         self.cc = load_classes()
         self.overrides = {str(k): str(v) for k, v in (source.get("class_map") or {}).items()}
         self.labelled = sorted(self.cc.name_to_id[n] for n in source.get("labels", []))
+        # licence read from the download itself (scripts/check_licences.py) settles "unverified"
+        chk = self.base / "LICENCE_CHECK.json"
+        if source.get("commercial_use_ok") == "unverified" and chk.exists():
+            found = json.loads(chk.read_text())
+            source = self.src = dict(source, commercial_use_ok=bool(found.get("commercial_use_ok")),
+                                     licence_short=found.get("licence_short") or "unknown")
         self.out = CocoBuilder(info={"source_id": self.sid, "licence": source.get("licence"),
                                      "url": source.get("url")})
         self.unmapped: Counter = Counter()
