@@ -67,6 +67,31 @@ class TestConvert(unittest.TestCase):
             helmet = next(a for a in d["annotations"] if a["category_id"] == 1)
             self.assertEqual(helmet["bbox"], [288.0, 216.0, 64.0, 48.0])
 
+    def test_class_report_unknown_and_override(self):
+        with tempfile.TemporaryDirectory() as td:
+            raw = Path(td) / "raw"
+            base = raw / "tsrc"
+            (base / "train" / "images").mkdir(parents=True)
+            (base / "train" / "labels").mkdir(parents=True)
+            Image.new("RGB", (640, 480)).save(base / "train" / "images" / "a.jpg")
+            (base / "train" / "labels" / "a.txt").write_text(
+                "0 0.5 0.5 0.1 0.1\n1 0.2 0.2 0.1 0.2\n2 0.7 0.7 0.2 0.4\n")
+            (base / "data.yaml").write_text("names: ['helmet', 'Safety Cone', 'mystery']\n")
+            src = self._source("yolo", ["helmet"])
+            convert.Converter(src, raw).run(Path(td) / "coco")
+            rep = json.loads((Path(td) / "coco_reports" / "tsrc.json").read_text())
+            self.assertEqual(rep["unknown"], {"mystery": 1})  # explicit drop (cone) is a decision, not unknown
+            self.assertEqual(rep["dropped"], {"Safety Cone": 1, "mystery": 1})
+            self.assertEqual(rep["mapped"]["helmet"], {"boxes": 1, "target": "helmet"})
+            dropped = json.loads((Path(td) / "coco_reports" / "tsrc.dropped.json").read_text())
+            self.assertEqual(sorted(d[1] for d in dropped), ["Safety Cone", "mystery"])
+            # an audit decision (override file) maps it and the source has no unknown class left
+            out = convert.Converter(src, raw, {"mystery": "safety_shoes", "helmet": "drop"}).run(Path(td) / "coco")
+            d = json.loads(out.read_text())
+            self.assertEqual([a["category_id"] for a in d["annotations"]], [3])
+            rep = json.loads((Path(td) / "coco_reports" / "tsrc.json").read_text())
+            self.assertEqual(rep["unknown"], {})
+
     def test_voc(self):
         with tempfile.TemporaryDirectory() as td:
             raw = Path(td) / "raw"

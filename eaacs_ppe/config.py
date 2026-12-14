@@ -75,6 +75,40 @@ class ClassConfig:
             value = {k.lower(): v for k, v in self.default_mapping.items()}.get(key.lower(), "drop")
         return parse_mapping_value(value, self.name_to_id)
 
+    def is_explicit(self, raw: str, overrides: dict[str, str] | None = None) -> bool:
+        """True when a raw name has a decided mapping (per-source map, default table or our own name).
+
+        A raw class that is dropped only because nobody mapped it is "unmapped": preflight stops on it.
+        """
+        key = raw.strip().lower()
+        return (key in {k.strip().lower() for k in (overrides or {})}
+                or raw.strip() in self.name_to_id
+                or key in {k.lower() for k in self.default_mapping})
+
+
+def parse_source_classes(text: str, name_to_id: dict[str, int]) -> dict[str, set[int]]:
+    """'srcA:gloves+no_gloves;srcB:safety_shoes' -> {srcA: {10, 12}, srcB: {3}} (probation class limits)."""
+    out: dict[str, set[int]] = {}
+    for part in [x for x in (text or "").split(";") if x.strip()]:
+        sid, names = part.split(":", 1)
+        out[sid.strip()] = {name_to_id[n.strip()] for n in names.split("+") if n.strip()}
+    return out
+
+
+def effective_labelled(img: dict[str, Any], limits: dict[str, set[int]]) -> set[int]:
+    """Human-labelled category ids of an image after the per-source class limit (if any)."""
+    lab = set(img.get("labelled_categories", []))
+    lim = limits.get(img.get("source_id"))
+    return lab & lim if lim is not None else lab
+
+
+def load_class_map_overrides(path: str | Path | None) -> dict[str, dict[str, str]]:
+    """{source_id: {raw: target}} decided on the GPU box (scripts/audit_labels.py), applied over sources.yaml."""
+    if not path or not Path(path).exists():
+        return {}
+    data = _load_yaml(Path(path))
+    return {str(k): {str(r): str(t) for r, t in (v or {}).items()} for k, v in data.items()}
+
 
 def parse_mapping_value(value: str, valid_names: dict[str, int] | set[str]) -> Mapped:
     value = str(value).strip()

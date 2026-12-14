@@ -17,6 +17,13 @@ Every image gets: source, source_id, licence, commercial_use_ok, site_id,
 labelled_categories (ids the source labels exhaustively) and status_hints
 (e.g. "NO-Safety Vest" boxes, which say "vest not worn" for that person).
 
+Class report (review R5): data/coco_reports/<id>.json lists every raw class with
+its box count and target, and which raw classes were dropped only because nobody
+mapped them ("unknown": preflight stops the run on these). Dropped boxes are kept
+in data/coco_reports/<id>.dropped.json for the audit contact sheets and the
+helmet-box check. data/class_map_overrides.yaml ({source_id: {raw: target}},
+written by scripts/audit_labels.py) is applied over the sources.yaml class_map.
+
 Usage:
   python scripts/convert_to_coco.py --source roboflow_css
   python scripts/convert_to_coco.py --all            # every source present in data/raw
@@ -37,7 +44,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from eaacs_ppe.coco import IMAGE_ATTR_DEFAULTS, CocoBuilder, clip_bbox  # noqa: E402
-from eaacs_ppe.config import load_classes, load_sources  # noqa: E402
+from eaacs_ppe.config import load_class_map_overrides, load_classes, load_sources  # noqa: E402
 
 IMG_EXT = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 RF_SUFFIX = re.compile(r"_(jpg|jpeg|png|bmp)\.rf\.[0-9a-f]+$", re.I)
@@ -64,13 +71,19 @@ def site_key(source_id: str, rel_path: str, group_regex: str | None = None) -> s
 
 
 class Converter:
-    def __init__(self, source: dict, raw_root: Path):
+    def __init__(self, source: dict, raw_root: Path, extra_map: dict[str, str] | None = None):
         self.src = source
         self.sid = source["id"]
         self.raw_root = raw_root
         self.base = raw_root / self.sid
         self.cc = load_classes()
         self.overrides = {str(k): str(v) for k, v in (source.get("class_map") or {}).items()}
+        if extra_map:  # decided on the GPU box (audit), wins over sources.yaml
+            low = {k.lower(): k for k in self.overrides}
+            for k, v in extra_map.items():
+                self.overrides.pop(low.get(k.lower(), k), None)
+                self.overrides[k] = v
+        self.extra_map = dict(extra_map or {})
         self.labelled = sorted(self.cc.name_to_id[n] for n in source.get("labels", []))
         # licence read from the download itself (scripts/check_licences.py) settles "unverified"
         chk = self.base / "LICENCE_CHECK.json"
@@ -81,7 +94,10 @@ class Converter:
         self.out = CocoBuilder(info={"source_id": self.sid, "licence": source.get("licence"),
                                      "url": source.get("url")})
         self.unmapped: Counter = Counter()
+        self.unknown: Counter = Counter()
         self.mapped: Counter = Counter()
+        self.target: dict[str, str] = {}
+        self.dropped_boxes: list[list] = []
 
     # -- helpers -----------------------------------------------------------------
     def _image_attrs(self, rel: str) -> dict:
@@ -108,8 +124,12 @@ class Converter:
             return
         if m.kind == "drop":
             self.unmapped[raw_name] += 1
+            if not self.cc.is_explicit(raw_name, self.overrides):
+                self.unknown[raw_name] += 1
+            self.dropped_boxes.append([img["file_name"], raw_name, [round(v, 2) for v in box]])
             return
         self.mapped[raw_name] += 1
+        self.target[raw_name] = m.category if m.kind == "category" else f"hint:{m.item}:{m.status}"
         if m.kind == "hint":
             img["status_hints"].append({"bbox": [round(v, 2) for v in box], "item": m.item, "status": m.status})
             return
@@ -234,11 +254,21 @@ class Converter:
                 x, y, w, h = d["bounding_box"]  # relative 0..1
                 self._add_box(iid, img, d["label"], x * W, y * H, w * W, h * H)
 
-    def run(self, out_dir: Path) -> Path:
+    def run(self, out_dir: Path, reports_dir: Path | None = None) -> Path:
         fmt = self.src["format"]
         getattr(self, f"convert_{fmt}")()
         out = out_dir / f"{self.sid}.json"
         self.out.save(out)
+        reports_dir = reports_dir or out_dir.parent / "coco_reports"
+        reports_dir.mkdir(parents=True, exist_ok=True)
+        (reports_dir / f"{self.sid}.json").write_text(json.dumps({
+            "id": self.sid, "images": len(self.out.data["images"]), "boxes": len(self.out.data["annotations"]),
+            "commercial_use_ok": self.src.get("commercial_use_ok"), "licence": self.src.get("licence_short"),
+            "mapped": {k: {"boxes": n, "target": self.target[k]} for k, n in sorted(self.mapped.items())},
+            "dropped": dict(sorted(self.unmapped.items())), "unknown": dict(sorted(self.unknown.items())),
+            "box_overrides": self.extra_map,
+        }, indent=1))
+        (reports_dir / f"{self.sid}.dropped.json").write_text(json.dumps(self.dropped_boxes))
         n_img = len(self.out.data["images"])
         n_ann = len(self.out.data["annotations"])
         n_hint = sum(len(i["status_hints"]) for i in self.out.data["images"])
@@ -246,6 +276,8 @@ class Converter:
         print(f"  mapped: {dict(self.mapped)}")
         if self.unmapped:
             print(f"  dropped: {dict(self.unmapped)}  (add to class_map in sources.yaml if wanted)")
+        if self.unknown:
+            print(f"  UNMAPPED raw classes (no decision yet): {dict(self.unknown)}")
         return out
 
 
@@ -256,6 +288,9 @@ def main() -> None:
     ap.add_argument("--raw-root", default="data/raw")
     ap.add_argument("--out-dir", default="data/coco")
     ap.add_argument("--sources-yaml", default=None)
+    ap.add_argument("--reports-dir", default=None, help="default <out-dir>/../coco_reports")
+    ap.add_argument("--overrides", default="data/class_map_overrides.yaml",
+                    help="class_map decisions made on the GPU box (scripts/audit_labels.py); applied if present")
     args = ap.parse_args()
 
     sources = load_sources(args.sources_yaml)
@@ -265,10 +300,14 @@ def main() -> None:
         ids = [sid for sid in sources if (raw_root / sid).is_dir()]
     if not ids:
         ap.error("give --source <id> or --all")
+    extra = load_class_map_overrides(args.overrides)
+    for sid, m in extra.items():
+        print(f"{sid}: class_map overrides from {args.overrides}: {m}")
     for sid in ids:
         if sid not in sources:
             raise SystemExit(f"unknown source {sid!r}; see configs/sources.yaml")
-        Converter(sources[sid], raw_root).run(Path(args.out_dir))
+        Converter(sources[sid], raw_root, extra.get(sid)).run(
+            Path(args.out_dir), Path(args.reports_dir) if args.reports_dir else None)
 
 
 if __name__ == "__main__":
