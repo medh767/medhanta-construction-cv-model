@@ -68,7 +68,14 @@ autostop() {
   echo "== finished with exit code $rc at $(date -u +%F' '%H:%M) UTC"
   if [[ "${NO_AUTOSTOP:-0}" != "1" ]]; then
     echo "== stopping this pod (results stay on the network volume)"
-    runpodctl stop pod "${RUNPOD_POD_ID:-}" || echo "!! could not stop the pod: stop it in the RunPod console"
+    if command -v runpodctl >/dev/null && [[ -n "${RUNPOD_POD_ID:-}" ]]; then
+      runpodctl stop pod "$RUNPOD_POD_ID" || echo "!! could not stop the pod: stop it in the RunPod console"
+    else
+      # other hosts (e.g. Hostinger GPU): no self-stop API; results are pulled off by the
+      # server (see runpod/README-hostinger.md). Delete the instance in the panel after the pull.
+      touch "$RUNS/ALL_STAGES_ENDED"
+      echo "== no self-stop on this host: DELETE THE INSTANCE in the panel once results are copied"
+    fi
   fi
 }
 trap autostop EXIT

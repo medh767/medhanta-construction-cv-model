@@ -32,7 +32,8 @@ echo "== system packages"
 if command -v apt-get >/dev/null; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq git p7zip-full libarchive-tools unzip libgl1 libglib2.0-0 >/dev/null
+  apt-get install -y -qq git p7zip-full libarchive-tools unzip libgl1 libglib2.0-0 tmux rsync \
+    python3-venv python3-pip python3-dev build-essential >/dev/null
   apt-get install -y -qq unrar >/dev/null 2>&1 || apt-get install -y -qq unrar-free >/dev/null 2>&1 || true
 fi
 
@@ -55,6 +56,11 @@ if [[ ! -d "$VENV" ]]; then
 fi
 . "$VENV/bin/activate"
 pip install -q --upgrade pip
+command -v nvidia-smi >/dev/null || { echo "!! no NVIDIA driver (nvidia-smi missing): pick an OS image with NVIDIA drivers"; exit 1; }
+if ! python -c "import torch" 2>/dev/null; then
+  # plain Ubuntu (e.g. Hostinger GPU): CUDA 12.8 build, needed for Blackwell cards (RTX PRO 6000, RTX 5090, B200)
+  pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cu128
+fi
 pip install -q -r "$REPO_DIR/requirements.txt"
 python - <<'EOF'
 import torch
