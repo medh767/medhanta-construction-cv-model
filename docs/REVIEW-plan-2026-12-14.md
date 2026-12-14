@@ -397,3 +397,161 @@ before the money is spent.
 at `b58dc70` would train the product model on labels that contradict each other (footwear) and
 that mark most unlabelled PPE as background, with a flat learning rate, and could do so on less
 data than intended without saying so.
+
+---
+
+# Re-check of 4f78aaa (14 Dec 2026)
+
+Reviewed: `b58dc70..4f78aaa` on origin/main (14 commits), exported to a scratch folder and read
+there; nothing run on a GPU, nothing pushed. Unit tests at `4f78aaa`: 86 pass. `bash -n` on the
+three shell scripts and `compileall` on the Python: clean. Library calls checked against the
+`rfdetr 1.13.2` wheel source.
+
+Owner decisions taken as given: no YOLO26 (`WITH_YOLO=0`), max accuracy with the chosen datasets.
+
+## FINAL VERDICT: FIX FIRST
+
+Four small fixes (B1-B4, each 1 to 10 lines), then it is approved to run. None of them would
+lose the whole run. Two lose accuracy without any message, one can leave the paid box waiting
+unnoticed, one blocks the last stage.
+
+**Updated cost estimate (no YOLO, with refinement and crop classifiers): about 37 GPU hours
+(range 28-50), about $29 ($22-39) at $0.78/h.** Add the time the box waits at the GO gate and,
+if it triggers, the noise gate ($0.78 per hour of waiting). Keep credit for 65 hours (about $50).
+`runs/smoke/estimate.txt` gives the measured figure before GO; trust that over this one.
+
+## What was checked and is correct
+
+- **rfdetr 1.13.2 API.** `train(resolution=1024)` updates the model resolution and positional
+  encoding (`detr.py` 586-630). `lr_scheduler="cosine"` with `min_factor`, `skip_unreadable_images`,
+  `aug_config`, `trust_checkpoint` on the constructor and on `from_checkpoint`, `RFDETRInference`
+  with `runtime_options`, `export(output_dir, format, shape, batch_size, output_name)`,
+  `last.ckpt`, `checkpoint_best_total.pth`, `checkpoint_best_ema.pth`, `last_ema.pth`,
+  `build_trainer(extra_callbacks=...)` and `data["class_name"]` on predictions all exist as used.
+- **Group-only category lists** (teachers, noise folds): the Roboflow-format loader remaps
+  sparse category ids from the train split, and our `supercategory` values do not trigger its
+  parent-category filter.
+- **Refinement start** (`--pretrain-weights` with our 12-class, 1024 px checkpoint): the loader
+  takes the class count from the checkpoint and interpolates position embeddings. If refinement
+  still came out worse, `select_final` includes the main pick, so the better model is kept.
+- **Split map.** Written once in `split`, reused by every later merge; fixed sites never move;
+  stratification uses human boxes only; `do_split` refuses to rebuild after GO.
+- **Pseudo-label flow.** Teacher data honours probation limits, noise decisions and the split
+  map; `apply` accumulates across groups in one file; reruns skip boxes already present; the
+  refinement round writes to its own folder; evaluation scores a class only on images that
+  human-label it, so pseudo boxes in valid / test never count as ground truth.
+- **Thresholds and report.** Threshold = most true positives at precision >= 0.95 on valid,
+  frozen for test; bootstrap over images; image-level presence; ties handled.
+- **Run script.** Stage order, `set -e` behaviour inside `stage`, the lock, heartbeat, exit
+  markers with stage and code, gates, `RECHECK`, resume of every training from `last.ckpt`.
+- **setup.sh.** Driver floor check, swap, cu128 torch, GPU-visible check.
+- **pull_results.sh on our server.** Read-only towards the GPU box, own folder, no secrets, never
+  matches image files except the audit contact sheets, `last.ckpt` only hourly and only with
+  more than 25 GB free. Expect roughly 1-2 GB of json and reports plus up to ~4 GB of checkpoints.
+
+Not provable without the GPU box: real memory and speed at batch 16, ONNX export of this model
+at 1024, behaviour when a finished training is resumed. The smoke stage covers the first two.
+
+## Bugs to fix first
+
+**B1. Alerts are masked by stale local markers.** `scripts/pull_results.sh:59-67, 94-103`.
+rsync runs without `--delete`, so a marker removed on the GPU box stays in the local copy.
+After GO, the local `PREFLIGHT_READY` remains, the `elif` chain stops there on every pull, and
+neither `NOISE_DECISION_NEEDED` nor the STALE check is ever reached. Same for a local
+`RUN_FAILED` after a restart. Effect: the box can wait at the noise gate, or hang, with no new
+alert. Fix, before line 59 (the files come back if they still exist on the box):
+
+```bash
+rm -f "$DEST/runs/"{PREFLIGHT_READY,NOISE_DECISION_NEEDED,RUN_DONE,RUN_FAILED}
+```
+
+**B2. Ignore boxes are almost never blanked.** `scripts/merge_and_split.py:320`. `kept` contains
+person boxes. After `teacher_person` nearly every image has a person box covering the worker,
+so every uncertain shoe / glove / vest box "touches a kept label" and stays unblanked, which
+RF-DETR then trains as background. That is the fault R1 was meant to remove, and the wording in
+my own R1 snippet caused it. Fix:
+
+```python
+    kept = [a["bbox"] for a in anns if not a.get("iscrowd") and a["category_id"] != person_id]
+```
+Adjust the matching case in `tests/test_merge_rules.py`.
+
+**B3. No guard on what the cross-source linking does to the split.**
+`scripts/merge_and_split.py:501-505`, `scripts/preflight.py`. Links use pHash distance <= 10
+with transitive closure, and a linked group moves whole to test if any member is in test. If
+unrelated photos chain together at distance 10 (not measured on this data), a large share of
+train moves to test and the model trains on less, with only a line in the log. Fix in
+`preflight.py` (reads `data/base/split_report.json`, which already holds the counts and
+`links`): fail when train has under 70% of the images, and print the link numbers in
+`preflight.txt`:
+
+```python
+rep = json.loads(Path("data/base/split_report.json").read_text())
+n = {s: rep[s]["images"] for s in ("train", "valid", "test")}
+share = n["train"] / max(1, sum(n.values()))
+lines.append(f"split: {n}, train share {share:.2f}, links {rep.get('links')}")
+if share < 0.70:
+    fails.append(f"train share {share:.2f} < 0.70: cross-source linking moved too much "
+                 f"({rep.get('links')}); rerun the split with --link-dist 8 or 6")
+```
+(`MERGE_COMMON` then needs a `LINK_DIST` variable so the same value is used in every merge.)
+
+**B4. An ONNX difference stops the run for good.** `runpod/run_large.sh:466-467`.
+`evaluate.py compare` exits 1 when ONNX and torch differ by more than 0.5 point. `export` then
+never completes, `crops` never runs, the result is `RUN_FAILED`, and every rerun fails the same
+way. The model is already final at that point, so report it instead:
+
+```bash
+  python eval/evaluate.py compare ... --out "$F/onnx_check.json" \
+    || echo "!! ONNX and torch differ by more than 0.5 point: see $F/onnx_check.json (report only)"
+```
+
+## Should fix (not blocking)
+
+**S1. A dead teacher is silent.** `runpod/run_large.sh:371`. If a teacher is useless (bad
+training, or a class-name mismatch), `calibrate` writes threshold 0.99 with recall 0 and the run
+goes on with no pseudo-labels for that group. Stop instead:
+
+```bash
+  python -c "import json,sys; t=json.load(open(sys.argv[1])); sys.exit(0 if any(v['recall_at_high']>=0.2 for v in t.values()) else 1)" \
+    "$RUNS/teacher_$g/thresholds.json" || { echo "!! teacher $g finds almost nothing at precision 0.95"; return 1; }
+```
+
+**S2. The smoke stage does not touch the code that runs after GO.** `run_large.sh:235-248`.
+It proves training, predict, evaluate and export. It does not run `pseudo_label.py calibrate /
+apply`, the merge with `--pseudo-dir --blank-ignore --repeat-classes`, `evaluate.py select /
+thresholds / report`, or the crop scripts; the unit tests cannot import rfdetr either. A fault
+there shows hours in. It is recoverable (rerun continues), but adding these calls on the
+300-image smoke set costs about five minutes.
+
+**S3. Noise flags can still remove up to 30% of a class unattended.** `run_large.sh:330`. The
+per-image flag rule is unchanged and tends to hit hard, small examples. Use `--max-drop 0.15`
+so a person decides sooner.
+
+## Notes on the implementer's deviations
+
+- `rfdetr[train,loggers,augment]==1.13.2`: fine. rfdetr logs and skips an augmentation it cannot
+  build, so read the smoke log for a "skipped" line before GO.
+- `trust_checkpoint=True`: fine, only our own run outputs are loaded that way.
+- Crop classifiers from the person box: fine as a measurement. Two limits to state with the
+  result: part of the crop labels come from pseudo boxes, so "detector + crop" on those images is
+  partly circular; and `infer/pipeline.py` still expects pose crops, so these classifiers are not
+  usable in the product pipeline until that is changed. The stage costs about 3 hours.
+- Roboflow versions not pinned but recorded at download: acceptable; pin them after this run.
+- GO gate: good. Before `touch runs/GO`, read `runs/audit/class_list.txt` and the contact sheets
+  (footwear meaning), `runs/audit/helmet_iou.json`, the box table and link numbers in
+  `runs/preflight/preflight.txt`, and `runs/smoke/estimate.txt`.
+
+## Hours by stage (estimate)
+
+| Stage | Hours |
+|---|---|
+| Download to smoke (before GO) | 1.5 |
+| Noise check, 4 fold trainings at 1024 | 3 |
+| Teachers (helmet, vest, footwear, gloves) + pseudo-labels + person | 7-8 |
+| Clean merge | 0.3 |
+| RF-DETR Large@1024, 50 epochs | 14 (10-20) |
+| Select, refinement (relabel + 15 epochs), select | 6 |
+| Thresholds, test report, TTA check, ONNX | 1 |
+| Feet / hands crop classifiers | 3 |
+| **Total** | **about 37 h (28-50), about $29 ($22-39)** |

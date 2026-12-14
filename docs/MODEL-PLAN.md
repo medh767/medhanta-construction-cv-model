@@ -209,7 +209,7 @@ vests. The code handles this in three layers.
 2. First merge on human labels -> `data/split_map.json`; preflight (hard failures).
 3. Smoke stage: Large@1024 on 300 images, 1 epoch, predict, evaluate, ONNX export; it
    measures the speed and corrects the hour estimate. **Then the run waits for GO.**
-4. Noise check (footwear, gloves; 2-fold CV at 1024); stop if > 30% of a class would go.
+4. Noise check (footwear, gloves; 2-fold CV at 1024); stop if > 15% of a class would go.
 5. Teachers (helmet, vest, footwear, gloves) + stock COCO person teacher; pseudo-labels.
 6. Clean merge (same split map, blank-ignore, rare-class repeats), RF-DETR-L @ 1024,
    50 epochs, cosine LR, batch 16, mild augmentation, no early stopping.

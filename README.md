@@ -121,8 +121,11 @@ The box: Hostinger GPU (RTX PRO 6000, 16 cores, 32 GB, 300 GB, Ubuntu 24.04), se
    `touch /workspace/runs/GO`. After a config fix pushed to git: `touch /workspace/runs/RECHECK`
    (pulls the code, redoes convert..preflight). To stop: `touch /workspace/runs/ABORT`.
    A preflight failure ends the run with `RUN_FAILED stage=preflight`; fix it, then
-   `RECHECK=1 bash /workspace/eaacs-ppe/runpod/run_large.sh`.
-7. **Noise gate** (only if needed): if the noise verdicts would remove > 30% of a POC class, the
+   `RECHECK=1 bash /workspace/eaacs-ppe/runpod/run_large.sh`. If it says the train share is under
+   70% (cross-source near-duplicate linking moved too much to test), rerun with a smaller link
+   distance: `LINK_DIST=8 RECHECK=1 bash /workspace/eaacs-ppe/runpod/run_large.sh` (then 6);
+   every merge of the run uses the same `LINK_DIST`.
+7. **Noise gate** (only if needed): if the noise verdicts would remove > 15% of a POC class (`MAX_NOISE_DROP`), the
    run writes `runs/NOISE_DECISION_NEEDED` and waits for `runs/NOISE_ACCEPT` or `runs/NOISE_IGNORE`.
 8. When `RUN_DONE` appears and the last pull is done: **delete the instance** (idle GPUs cost).
 
@@ -134,17 +137,19 @@ writes the corrected total to `runs/smoke/estimate.txt` before the GO gate.
 
 | Stage | Hours (estimate) |
 |---|---|
-| Setup, download, licences, convert, audits, preflight, smoke | 1 |
+| Download to smoke (setup, licences, convert, audits, preflight, smoke incl. later-stage checks) | 1.5 |
 | Noise check: footwear + gloves, 2 folds each, Medium@1024, 12 epochs | 3 |
-| Teachers: helmet, vest, footwear, gloves (Medium@1024, 15 epochs); person = stock COCO model | 5-6 |
-| Pseudo-labels, merge | 1 |
+| Teachers: helmet, vest, footwear, gloves (Medium@1024, 15 epochs) + pseudo-labels; person = stock COCO model | 7-8 |
+| Clean merge | 0.3 |
 | **RF-DETR Large@1024, 50 epochs, cosine** | **14** (10-20) |
-| Refinement: the student relabels, 15 epochs at low LR | 5 |
-| Eval, thresholds, ONNX export and check | 1 |
-| **Main recipe** | **about 32 h (24-45), about $25 ($19-35)** |
-| Feet / hands crop classifiers (O2, runs last) | +3-5, about +$3-4 |
+| Select, refinement (the student relabels, 15 epochs at low LR), select | 6 |
+| Thresholds, test report, TTA check, ONNX | 1 |
+| Feet / hands crop classifiers (O2) | 3 |
+| **Total** | **about 37 h (28-50), about $29 ($22-39)** |
 
-Keep credit for about 60 hours (about $50): when the balance runs out, the instance is deleted.
+Add the time the box waits at the GO gate (and the noise gate, if it triggers): $0.78 per hour
+of waiting. Keep credit for about 65 hours (about $50): when the balance runs out, the instance
+is deleted.
 
 ## Licences
 
