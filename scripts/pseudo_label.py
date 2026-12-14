@@ -162,7 +162,7 @@ def _load_teacher(weights: str):
         model = getattr(rfdetr, {"nano": "RFDETRNano", "small": "RFDETRSmall", "medium": "RFDETRMedium",
                                  "large": "RFDETRLarge"}[size])()
     else:
-        model = rfdetr.RFDETR.from_checkpoint(weights)
+        model = rfdetr.RFDETR.from_checkpoint(weights, trust_checkpoint=True)  # our own run output
     try:
         model.optimize_for_inference()
     except Exception:  # optional speed-up; not available on every device

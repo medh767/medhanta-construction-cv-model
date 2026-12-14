@@ -19,7 +19,7 @@ def main() -> None:
     args = ap.parse_args()
     from rfdetr import RFDETR
 
-    model = RFDETR.from_checkpoint(args.weights)
+    model = RFDETR.from_checkpoint(args.weights, trust_checkpoint=True)  # our own run output
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     path = Path(model.export(output_dir=str(out), format="onnx", shape=(args.resolution, args.resolution),

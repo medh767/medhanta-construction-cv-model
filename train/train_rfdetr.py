@@ -161,6 +161,7 @@ def main() -> None:
         ctor["gradient_checkpointing"] = True  # constructor-only option
     if args.pretrain_weights:
         ctor["pretrain_weights"] = args.pretrain_weights
+        ctor["trust_checkpoint"] = True  # our own earlier checkpoint (refinement round)
     model = model_cls(**ctor)
 
     batch = args.batch_size if args.batch_size == "auto" else int(args.batch_size)

@@ -76,7 +76,7 @@ def load_detector(weights: str, device: str = "auto"):
         return RFDETRInference(weights, device=device)
     from rfdetr import RFDETR
 
-    return RFDETR.from_checkpoint(weights)
+    return RFDETR.from_checkpoint(weights, trust_checkpoint=True)  # our own run output
 
 
 def _dets_to_rows(dets, name_to_id: dict[str, int], index_names: list[str]) -> list[tuple[int, list[float], float]]:
