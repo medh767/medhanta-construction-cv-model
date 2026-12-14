@@ -2,7 +2,10 @@
 # torch / torchvision come from the image; rfdetr pulls a compatible version if missing.
 
 # Stage A detector
-rfdetr[train,loggers]>=1.13,<2 # Apache-2.0 (Nano..Large only; do NOT install rfdetr[plus] for the product)
+# Pinned (review R2): a new minor release changes defaults mid-project. [augment] = Albumentations for the
+# mild augmentation (O4); it also makes training and predict() use the same antialias-free resize.
+rfdetr[train,loggers,augment]==1.13.2 # Apache-2.0 (Nano..Large only; do NOT install rfdetr[plus] for the product)
+onnx>=1.16,<2                # Apache-2.0 (ONNX export of the final model)
 supervision>=0.33            # MIT   (Detections, InferenceSlicer = SAHI-style tiling)
 ensemble-boxes>=1.0.11       # MIT   (Weighted Boxes Fusion)
 
