@@ -114,7 +114,7 @@ sources:
     licence: CC BY 4.0 (per HF mirror of v1; latest-version page not readable from the server)
     licence_short: CC-BY-4.0
     commercial_use_ok: unverified
-    use: product
+    use: "no"   # same data as kaggle_css_snehilsanyal, whose CC BY 4.0 is verified
     source_group: roboflow_css
     raw_classes: [Hardhat, Mask, NO-Hardhat, NO-Mask, NO-Safety Vest, Person, Safety Cone, Safety Vest, machinery, vehicle]
     class_map: {}
@@ -134,7 +134,7 @@ sources:
     licence: CC BY 4.0 (Kaggle metadata)
     licence_short: CC-BY-4.0
     commercial_use_ok: true
-    use: "no"   # duplicate of roboflow_css; switch to product if the owner has Kaggle but not Roboflow
+    use: product   # Roboflow's own curated Construction Site Safety set; licence verified on Kaggle
     source_group: roboflow_css
     raw_classes: [Hardhat, Mask, NO-Hardhat, NO-Mask, NO-Safety Vest, Person, Safety Cone, Safety Vest, machinery, vehicle]
     class_map: {}
@@ -231,7 +231,7 @@ sources:
     licence: CC BY 4.0 (card, data.yaml)
     licence_short: CC-BY-4.0
     commercial_use_ok: true
-    use: product
+    use: "no"   # owner 14 Dec: clean data only; 3x Roboflow augmentation copies
     source_group: other_public
     raw_classes: [helmet, no-helmet, no-vest, person, vest]
     class_map: {}
@@ -290,7 +290,7 @@ sources:
     licence: CC BY 4.0 (Mendeley API)
     licence_short: CC-BY-4.0
     commercial_use_ok: true
-    use: product
+    use: "no"   # owner 14 Dec: clean data only; re-collected from other sets, mostly duplicates
     source_group: other_public
     raw_classes: [Helmet, NoHelmet, NoVest, Vest]
     class_map: {NoHelmet: no_helmet, NoVest: "hint:vest:not_worn"}
