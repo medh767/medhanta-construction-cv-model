@@ -223,6 +223,9 @@ def main() -> None:
     ap.add_argument("--dup-dist", type=int, default=4, help="max pHash Hamming distance for a duplicate")
     ap.add_argument("--min-side", type=int, default=320, help="plan: width and height >= 320")
     ap.add_argument("--no-person", action="store_true", help="drop the person class from the detector data")
+    ap.add_argument("--keep-classes", default="",
+                    help="comma list (POC): keep only these classes' boxes, and only images that label one of "
+                         "them; the category list stays whole so ids never shift")
     ap.add_argument("--blank-ignore", action="store_true",
                     help="paint iscrowd=1 (ignore) boxes grey in a copy of the image instead of a symlink")
     ap.add_argument("--min-pseudo-score", type=float, default=0.0,
@@ -234,6 +237,7 @@ def main() -> None:
     out = Path(args.out)
     files = [Path(p) for p in args.inputs] if args.inputs else sorted(Path(args.coco_dir).glob("*.json"))
     exclude = {s for s in args.exclude_sources.split(",") if s}
+    keep_ids = {cc.name_to_id[n] for n in args.keep_classes.split(",") if n}
     drop_files: set[str] = set()
     for dl in args.drop_list:
         drop_files.update(json.loads(Path(dl).read_text()))
@@ -259,6 +263,11 @@ def main() -> None:
                 continue
             if img.get("review_status") == "rejected" or img["file_name"] in drop_files:
                 continue
+            if keep_ids:
+                lab = keep_ids & set(img.get("labelled_categories", []))
+                if not lab:
+                    continue  # labels none of the POC classes: its unlabelled helmets would teach "background"
+                img = dict(img, labelled_categories=sorted(lab))
             local[img["id"]] = img
         local_anns: dict[int, list[dict]] = defaultdict(list)
         for a in d["annotations"]:
@@ -267,6 +276,8 @@ def main() -> None:
             if a.get("pseudo") and a.get("score", 1.0) < args.min_pseudo_score:
                 continue
             if args.no_person and a["category_id"] == cc.name_to_id["person"]:
+                continue
+            if keep_ids and a["category_id"] not in keep_ids:
                 continue
             local_anns[a["image_id"]].append(a)
         for iid, img in local.items():

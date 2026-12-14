@@ -4,6 +4,10 @@
 #   bash runpod/run_large.sh            # run every stage not done yet
 #   NO_AUTOSTOP=1 bash runpod/run_large.sh
 #   WITH_YOLO=0 bash runpod/run_large.sh  # skip the YOLO26 comparison at the end
+#   POC=0 bash runpod/run_large.sh        # all 10 PPE classes instead of the 4-item POC
+#
+# POC (default, owner 14 Dec 2026): helmet, vest, safety shoes vs chappal/bare feet,
+# harness (+ person). Only sources labelling these are downloaded and checked.
 #
 # Needs: runpod/setup.sh done once (venv, code), /workspace/.env with the keys,
 # and a NETWORK VOLUME at /workspace (results must survive the pod stopping).
@@ -31,6 +35,14 @@ RUNS=$WS/runs
 STAGES=$RUNS/.stages
 CORE_SOURCES="ultralytics_construction_ppe,hard_hat_workers,hf_keremberke_hardhat,hf_keremberke_css"
 LOG=$RUNS/run_large.log
+POC=${POC:-1}
+if [[ "$POC" == "1" ]]; then
+  KEEP="helmet,no_helmet,vest,safety_shoes,improper_footwear,harness,person"
+  TEACHER_GROUPS="helmet vest person"; CV_GROUPS="footwear harness"
+else
+  KEEP=""
+  TEACHER_GROUPS="helmet vest person"; CV_GROUPS="footwear gloves eye harness ear mask"
+fi
 mkdir -p "$STAGES"
 cd "$REPO"
 set -a; . "$WS/.env"; set +a
@@ -56,7 +68,24 @@ stage() {  # stage <name> <command...>
   echo "== $name: done $(date -u +%H:%M) UTC"
 }
 
-do_download() { python scripts/download_all.py --use product || true; }
+do_download() {
+  if [[ -n "$KEEP" ]]; then
+    local ids
+    ids=$(python - "$KEEP" <<'EOF'
+import sys
+sys.path.insert(0, ".")
+from eaacs_ppe.config import load_sources
+keep = set(sys.argv[1].split(",")) - {"person"}
+print(" ".join(s["id"] for s in load_sources().values()
+               if s.get("use") == "product" and keep & set(s.get("labels", []))))
+EOF
+)
+    echo "POC sources: $ids"
+    python scripts/download_all.py --only $ids || true
+  else
+    python scripts/download_all.py --use product || true
+  fi
+}
 do_licences() { python scripts/check_licences.py; }
 do_convert()  { python scripts/convert_to_coco.py --all; }
 
@@ -64,7 +93,8 @@ do_core() {
   local inputs=()
   for s in ${CORE_SOURCES//,/ }; do inputs+=("data/coco/$s.json"); done
   [[ -f data/coco/shel5k.json ]] && inputs+=("data/coco/shel5k.json")
-  python scripts/merge_and_split.py --out data/core --commercial-only --inputs "${inputs[@]}"
+  python scripts/merge_and_split.py --out data/core --commercial-only ${KEEP:+--keep-classes "$KEEP"} \
+    --inputs "${inputs[@]}"
   python train/train_rfdetr.py --data data/core --output "$RUNS/core_m640" --variant medium --resolution 640 --epochs 15
 }
 
@@ -100,12 +130,12 @@ noise_cv() {  # other groups: 2-fold cross-validation over every source that lab
 
 do_noise() {
   local g srcs
-  for g in helmet vest person; do
+  for g in $TEACHER_GROUPS; do
     srcs=$(python scripts/sources_for_group.py --group "$g" --exclude "$CORE_SOURCES")
     [[ -z "$srcs" ]] && { echo "noise $g: no candidate sources"; continue; }
     noise_teacher "$g" "$srcs" || noise_failed "$g" "$srcs"
   done
-  for g in footwear gloves eye harness ear mask; do
+  for g in $CV_GROUPS; do
     srcs=$(python scripts/sources_for_group.py --group "$g")
     [[ -z "$srcs" ]] && { echo "noise $g: no sources label it"; continue; }
     noise_cv "$g" "$srcs" || noise_failed "$g" "$srcs"
@@ -127,7 +157,7 @@ EOF
 )
   for f in data/noise/*/flagged.json; do [[ -f "$f" ]] && drops+=(--drop-list "$f"); done
   echo "sources dropped as noisy: ${excl:-none}"
-  python scripts/merge_and_split.py --out data/clean --commercial-only \
+  python scripts/merge_and_split.py --out data/clean --commercial-only ${KEEP:+--keep-classes "$KEEP"} \
     ${excl:+--exclude-sources "$excl"} "${drops[@]}"
   cat data/clean/split_report.json
 }

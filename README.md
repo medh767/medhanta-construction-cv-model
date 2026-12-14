@@ -102,7 +102,8 @@ whole noisy sources are left out. Roboflow licences are read from the download i
    tmux new -s work
    bash /workspace/eaacs-ppe/runpod/run_large.sh
    ```
-   Stages: download > licences > convert > core judge > noise check > clean merge >
+   Default is the **4-item POC** (helmet, vest, safety shoes vs chappal/bare feet, harness;
+   `POC=0` for all 10 classes). Stages: download > licences > convert > core judge > noise check > clean merge >
    Large training > eval > YOLO26 comparison (`WITH_YOLO=0` skips it). Each stage
    is remembered; rerun the same command to continue after any stop. **The pod stops
    itself at the end or on an error**, so there is no idle GPU cost. Log:
