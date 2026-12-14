@@ -36,16 +36,11 @@ RUNS=$WS/runs
 STAGES=$RUNS/.stages
 # trusted clean sets: the judge is trained on them; they are never dropped whole
 CORE_SOURCES="ultralytics_construction_ppe,hard_hat_workers,hf_keremberke_hardhat,kaggle_css_snehilsanyal"
-# POC dataset choice (owner 14 Dec 2026: good-quality sets only, 4 entry-gate items).
-#   trusted : Ultralytics PPE, Hard Hat Workers, Hard-hat (Roboflow team), Construction Site
-#             Safety (Roboflow team, Kaggle copy), SHEL5K (if downloaded by hand)
-#   probation (in only if licence + noise check pass):
-#             vest: hf_vikasaarna_ppe, kaggle_ndomalau_ppe
-#             footwear: rf_shoes_barefoot (only chappal/bare-feet set), rf_safety_shoes_ljsov, hf_keremberke_ppe
-#             gloves: hf_keremberke_ppe, rf_glove_6wnaj
-#   left out for the POC: hf_keremberke_css (images cloned from other projects), hf_hb1204_ppe
-#             (unknown origin), rf_siabar_workplace (mostly ear/eye), harness / earmuff sets
-POC_SOURCES="$CORE_SOURCES,shel5k,hf_vikasaarna_ppe,kaggle_ndomalau_ppe,rf_shoes_barefoot,rf_safety_shoes_ljsov,hf_keremberke_ppe,rf_glove_6wnaj"
+# POC dataset choice (owner 14 Dec 2026): trusted sets ONLY, no probation sets.
+#   Ultralytics PPE (helmet, vest, shoes/no-boots, gloves), Hard Hat Workers, Hard-hat
+#   (Roboflow team), Construction Site Safety (Roboflow team, Kaggle copy), SHEL5K (if
+#   downloaded by hand). The noise check still removes their bad photos.
+POC_SOURCES="$CORE_SOURCES,shel5k"
 LOG=$RUNS/run_large.log
 POC=${POC:-1}
 if [[ "$POC" == "1" ]]; then
