@@ -25,6 +25,18 @@ THE FIX (three steps, one teacher per class group, configs/classes.yaml
                    -> data/coco/<source>.pseudo.json (merge_and_split loads it
                    after <source>.json, so it replaces it).
 
+Run in POC (runpod/run_large.sh, review R1): teachers for helmet, vest,
+footwear, gloves (RF-DETR Medium @1024, ~15 epochs); the person "teacher" is
+the stock COCO RF-DETR Large checkpoint (Apache-2.0, no training: --weights
+coco:large, calibrated on the person teacher-data valid split). Every
+teacher-data merge reuses data/split_map.json, so a teacher never trains on a
+student valid/test image. --exclude-sources keeps the probation sets out of the
+helmet / vest teachers (owner rule: they count for footwear and gloves only),
+--source-classes makes apply treat a probation set's other classes as
+unlabelled (so its helmets get teacher boxes instead of being background).
+The refinement round (review O5) runs calibrate + apply with the trained
+student and --out-dir data/coco_refine.
+
 Licence rule: teachers for the PRODUCT model must be trained on
 commercial_use_ok data only (--commercial-only, default on). A teacher trained
 on SH17 (CC BY-NC-SA) would carry its licence into the pseudo labels.
@@ -55,7 +67,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from eaacs_ppe.coco import load_coco, save_coco  # noqa: E402
-from eaacs_ppe.config import load_classes  # noqa: E402
+from eaacs_ppe.config import effective_labelled, load_classes, parse_source_classes  # noqa: E402
 from eaacs_ppe.keypoints import box_iou, xywh_to_xyxy, xyxy_to_xywh  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
@@ -68,15 +80,24 @@ def group_ids(group: str) -> dict[str, int]:
     return {n: cc.name_to_id[n] for n in cc.teacher_groups[group]}
 
 
-def source_files(coco_dir: Path) -> list[Path]:
-    """Base converted files (not *.pseudo.json); pseudo copy used if it exists."""
+def source_files(coco_dir: Path, pseudo_dir: Path | None = None) -> list[Path]:
+    """Base converted files (not *.pseudo.json); the pseudo copy in pseudo_dir (default coco_dir) if it exists."""
+    pseudo_dir = pseudo_dir or coco_dir
     out = []
     for f in sorted(coco_dir.glob("*.json")):
         if f.name.endswith(".pseudo.json"):
             continue
-        pf = f.with_name(f.stem + ".pseudo.json")
+        pf = pseudo_dir / (f.stem + ".pseudo.json")
         out.append(pf if pf.exists() else f)
     return out
+
+
+def thresholds_path(args: argparse.Namespace) -> Path:
+    if getattr(args, "thresholds", None):
+        return Path(args.thresholds)
+    if args.weights.startswith("coco:"):
+        raise SystemExit("--weights coco:<size> needs --thresholds <file>")
+    return Path(args.weights).parent / "thresholds.json"
 
 
 def cmd_teacher_data(args: argparse.Namespace) -> None:
@@ -85,11 +106,15 @@ def cmd_teacher_data(args: argparse.Namespace) -> None:
     coco_dir = Path(args.coco_dir)
     work = Path(args.work_dir) / args.group
     work.mkdir(parents=True, exist_ok=True)
+    for old in work.glob("_in_*.json"):
+        old.unlink()
+    exclude = {x for x in args.exclude_sources.split(",") if x}
     filtered = []
     for f in source_files(coco_dir):
         d = load_coco(f)
         imgs = [i for i in d["images"]
                 if want <= set(i.get("labelled_categories", []))
+                and i.get("source_id") not in exclude
                 and (not args.commercial_only or i.get("commercial_use_ok") == "yes")]
         if not imgs:
             continue
@@ -104,8 +129,13 @@ def cmd_teacher_data(args: argparse.Namespace) -> None:
         print(f"{f.name}: {len(imgs)} images, {len(anns)} boxes for group {args.group}")
     if not filtered:
         raise SystemExit("no source labels this whole group; add a source or split the group")
-    subprocess.run([sys.executable, str(REPO / "scripts/merge_and_split.py"), "--inputs", *map(str, filtered),
-                    "--raw-root", args.raw_root, "--out", str(work)], check=True)
+    cmd = [sys.executable, str(REPO / "scripts/merge_and_split.py"), "--inputs", *map(str, filtered),
+           "--raw-root", args.raw_root, "--out", str(work)]
+    if args.split_map:
+        cmd += ["--split-map", args.split_map]
+    for dl in args.drop_list:
+        cmd += ["--drop-list", dl]
+    subprocess.run(cmd, check=True)
     # merge_and_split writes every category; keep only the group's (the teacher's label space)
     for split in ("train", "valid", "test"):
         p = work / split / "_annotations.coco.json"
@@ -124,9 +154,15 @@ def _predict(model, path: Path, threshold: float):
 
 
 def _load_teacher(weights: str):
-    from rfdetr import RFDETR
+    """A trained checkpoint, or "coco:<size>" for the stock COCO RF-DETR (Apache-2.0) as the person teacher."""
+    import rfdetr
 
-    model = RFDETR.from_checkpoint(weights)
+    if weights.startswith("coco:"):
+        size = weights.split(":", 1)[1].lower()
+        model = getattr(rfdetr, {"nano": "RFDETRNano", "small": "RFDETRSmall", "medium": "RFDETRMedium",
+                                 "large": "RFDETRLarge"}[size])()
+    else:
+        model = rfdetr.RFDETR.from_checkpoint(weights)
     try:
         model.optimize_for_inference()
     except Exception:  # optional speed-up; not available on every device
@@ -178,7 +214,8 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
                 thr = score  # lowest score so far that keeps precision on target
         recall = sum(ok for s, ok in preds if s >= thr) / max(1, n_gt[cname])
         thresholds[cname] = {"high": round(max(thr, args.low + 0.05), 3), "recall_at_high": round(recall, 3)}
-    out = Path(args.weights).parent / "thresholds.json"
+    out = thresholds_path(args)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(thresholds, indent=2))
     print(json.dumps(thresholds, indent=2), "\n->", out)
 
@@ -186,7 +223,7 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
 def cmd_apply(args: argparse.Namespace) -> None:
     ids = group_ids(args.group)
     want = set(ids.values())
-    thr_file = Path(args.weights).parent / "thresholds.json"
+    thr_file = thresholds_path(args)
     if thr_file.exists():
         high = {k: v["high"] for k, v in json.loads(thr_file.read_text()).items()}
     else:
@@ -194,22 +231,28 @@ def cmd_apply(args: argparse.Namespace) -> None:
         high = dict.fromkeys(ids, args.high)
     model = _load_teacher(args.weights)
     raw_root = Path(args.raw_root)
-    for f in source_files(Path(args.coco_dir)):
+    limits = parse_source_classes(args.source_classes, load_classes().name_to_id)
+    out_dir = Path(args.out_dir) if args.out_dir else Path(args.coco_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for f in source_files(Path(args.coco_dir), out_dir):
         d = load_coco(f)
         if args.only_sources and d["images"] and d["images"][0].get("source_id") not in args.only_sources:
             continue
-        targets = [i for i in d["images"] if not want <= set(i.get("labelled_categories", []))]
+        targets = [i for i in d["images"] if not want <= effective_labelled(i, limits)]
         if not targets:
             continue
         next_id = max((a["id"] for a in d["annotations"]), default=0) + 1
         by_img = defaultdict(list)
+        img_by_id = {i["id"]: i for i in d["images"]}
         for a in d["annotations"]:
-            by_img[a["image_id"]].append(a)
+            # existing boxes that count: pseudo boxes, and human boxes of classes the image really labels
+            if a.get("pseudo") or a["category_id"] in effective_labelled(img_by_id[a["image_id"]], limits):
+                by_img[a["image_id"]].append(a)
         added = ignored = 0
         for img in targets:
             dets = _predict(model, raw_root / img["file_name"], threshold=args.low)
             names = dets.data.get("class_name")
-            missing = want - set(img.get("labelled_categories", []))
+            missing = want - effective_labelled(img, limits)
             for k in range(len(dets)):
                 cname = str(names[k])
                 cid = ids.get(cname)
@@ -232,7 +275,7 @@ def cmd_apply(args: argparse.Namespace) -> None:
                 added += is_pseudo
                 ignored += not is_pseudo
             img["pseudo_labelled_categories"] = sorted(set(img.get("pseudo_labelled_categories", [])) | missing)
-        out = f if f.name.endswith(".pseudo.json") else f.with_name(f.stem + ".pseudo.json")
+        out = out_dir / (f.name if f.name.endswith(".pseudo.json") else f.stem + ".pseudo.json")
         save_coco(d, out)
         print(f"{f.name}: {len(targets)} images, +{added} pseudo boxes, +{ignored} ignore boxes -> {out.name}")
 
@@ -247,8 +290,12 @@ def main() -> None:
     common.add_argument("--work-dir", default="data/teacher")
     p = sub.add_parser("teacher-data", parents=[common])
     p.add_argument("--commercial-only", action=argparse.BooleanOptionalAction, default=True)
+    p.add_argument("--exclude-sources", default="", help="comma list of source ids kept out of this teacher")
+    p.add_argument("--drop-list", action="append", default=[], help="noise_check flagged.json; repeatable")
+    p.add_argument("--split-map", default=None, help="data/split_map.json: same splits as the student")
     p = sub.add_parser("calibrate", parents=[common])
-    p.add_argument("--weights", required=True)
+    p.add_argument("--weights", required=True, help="checkpoint, or coco:large for the stock COCO model")
+    p.add_argument("--thresholds", default=None, help="output json (default: next to the weights)")
     p.add_argument("--target-precision", type=float, default=0.95)
     p.add_argument("--low", type=float, default=0.3)
     p = sub.add_parser("apply", parents=[common])
@@ -256,6 +303,11 @@ def main() -> None:
     p.add_argument("--high", type=float, default=0.7, help="used only when thresholds.json is missing")
     p.add_argument("--low", type=float, default=0.3, help="below this: nothing; between low and high: ignore box")
     p.add_argument("--only-sources", nargs="*", help="limit to these source ids")
+    p.add_argument("--thresholds", default=None, help="thresholds json (default: next to the weights)")
+    p.add_argument("--source-classes", default="",
+                   help="probation limits as in merge_and_split.py: other classes count as unlabelled")
+    p.add_argument("--out-dir", default=None,
+                   help="write <id>.pseudo.json here (default --coco-dir); reads an earlier one from here")
     args = ap.parse_args()
     {"teacher-data": cmd_teacher_data, "calibrate": cmd_calibrate, "apply": cmd_apply}[args.cmd](args)
 

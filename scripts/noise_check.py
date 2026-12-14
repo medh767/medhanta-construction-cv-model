@@ -30,15 +30,23 @@ PER SOURCE
 Usage (cross-validation, e.g. harness):
   python scripts/noise_check.py build --group harness --sources rf_body_harness,rf_harness_coo5d --k 2
   for i in 0 1; do python train/train_rfdetr.py --data data/noise/harness/fold$i \\
-      --output runs/noise_harness_$i --variant medium --resolution 640 --epochs 12; done
+      --output runs/noise_harness_$i --variant medium --resolution 1024 --epochs 12; done
   python scripts/noise_check.py score --group harness \\
       --run data/noise/harness/fold0=runs/noise_harness_0/checkpoint_best_total.pth \\
       --run data/noise/harness/fold1=runs/noise_harness_1/checkpoint_best_total.pth
 Usage (trusted teacher, e.g. vest from the clean-core model):
   python scripts/noise_check.py build --group vest --sources rf_siabar_workplace,hf_vincent_ppe --k 1
   python scripts/noise_check.py score --group vest --run data/noise/vest/all=runs/core_l/checkpoint_best_total.pth
-Then:
-  python scripts/merge_and_split.py ... --exclude-sources <drop verdicts> --drop-list data/noise/<group>/flagged.json
+Then (review R5: never remove a big share of a class unattended):
+  python scripts/noise_check.py impact --base data/base --core <trusted ids> \
+      --classes helmet,no_helmet,vest,safety_shoes,improper_footwear,gloves,no_gloves,person --max-drop 0.3
+  -> data/noise/decision.json (sources to leave out, flagged lists, boxes lost per class).
+     Exit code 3 when the verdicts would remove more than --max-drop of any class: the run
+     stops and waits for a person to decide.
+  python scripts/merge_and_split.py ... --exclude-sources <decision> --drop-list data/noise/<group>/flagged.json
+
+Run settings (review R5): folds train at 1024 px (the product resolution: at 640 small shoes
+and gloves are missed and good labels look "unconfirmed"); the core judge is gone.
 """
 
 from __future__ import annotations
@@ -135,7 +143,7 @@ def cmd_build(args: argparse.Namespace) -> None:
         write(base / "test", held)
         print(f"fold{i}: train {len(train)}, valid {len(valid)}, held-out {len(held)}")
     print("\nnext, for each fold i:\n  python train/train_rfdetr.py --data", root / "fold<i>",
-          f"--output runs/noise_{args.group}_<i> --variant medium --resolution 640 --epochs 12")
+          f"--output runs/noise_{args.group}_<i> --variant medium --resolution 1024 --epochs 12")
 
 
 # ---- score --------------------------------------------------------------------
@@ -222,6 +230,57 @@ def cmd_score(args: argparse.Namespace) -> None:
         print("sources to leave out: --exclude-sources " + ",".join(drop))
 
 
+# ---- impact ---------------------------------------------------------------------
+
+def noise_impact(images: list[dict], anns: list[dict], drop_sources: set[str], flagged: set[str],
+                 class_ids: dict[str, int]) -> dict[str, dict]:
+    """Human boxes per class that the noise verdicts would remove (whole sources + flagged images)."""
+    gone = {i["id"] for i in images
+            if i.get("source_id") in drop_sources or i.get("orig_file_name", i["file_name"]) in flagged}
+    out = {}
+    for name, cid in class_ids.items():
+        boxes = [a for a in anns if a["category_id"] == cid and not a.get("iscrowd") and not a.get("pseudo")]
+        removed = sum(1 for a in boxes if a["image_id"] in gone)
+        out[name] = {"boxes": len(boxes), "removed": removed,
+                     "share": round(removed / len(boxes), 4) if boxes else 0.0}
+    return out
+
+
+def cmd_impact(args: argparse.Namespace) -> None:
+    cc = load_classes()
+    core = {x for x in args.core.split(",") if x}
+    work = Path(args.work_dir)
+    drop_sources: set[str] = set()
+    flagged: set[str] = set()
+    drop_lists = []
+    for r in sorted(work.glob("*/report.json")):
+        drop_sources |= {sid for sid, v in json.loads(r.read_text()).items() if v["verdict"] == "drop"}
+    for f in sorted(work.glob("*/flagged.json")):
+        flagged |= set(json.loads(f.read_text()))
+        drop_lists.append(str(f))
+    drop_sources -= core  # trusted sets only lose their flagged images
+    images, anns = [], []
+    for split in ("train", "valid", "test"):
+        d = load_coco(Path(args.base) / split / "_annotations.coco.json")
+        off = len(images) and max(i["id"] for i in images)
+        images += [dict(i, id=i["id"] + off) for i in d["images"]]
+        anns += [dict(a, image_id=a["image_id"] + off) for a in d["annotations"]]
+    names = [n for n in args.classes.split(",") if n]
+    impact = noise_impact(images, anns, drop_sources, flagged, {n: cc.name_to_id[n] for n in names})
+    over = [n for n, v in impact.items() if v["share"] > args.max_drop]
+    decision = {"exclude_sources": sorted(drop_sources), "drop_lists": drop_lists,
+                "flagged_images": len(flagged), "impact": impact, "max_drop": args.max_drop, "over_limit": over}
+    (work / "decision.json").write_text(json.dumps(decision, indent=2))
+    print(f"sources left out: {', '.join(sorted(drop_sources)) or 'none'}; flagged images: {len(flagged)}")
+    print(f"{'class':20s} {'boxes':>7s} {'removed':>8s} {'share':>6s}")
+    for n, v in impact.items():
+        print(f"{n:20s} {v['boxes']:7d} {v['removed']:8d} {v['share']:6.1%}" + ("  OVER LIMIT" if n in over else ""))
+    print("->", work / "decision.json")
+    if over:
+        print(f"!! noise verdicts would remove more than {args.max_drop:.0%} of: {', '.join(over)}")
+        sys.exit(3)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -238,12 +297,18 @@ def main() -> None:
     s.add_argument("--min-bad", type=int, default=2)
     s.add_argument("--min-agreement", type=float, default=0.6)
     s.add_argument("--max-missing", type=float, default=0.2)
+    m = sub.add_parser("impact", help="boxes the noise verdicts would remove, per class (R5 stop rule)")
+    m.add_argument("--base", default="data/base", help="first merge (human labels, all splits)")
+    m.add_argument("--core", default="", help="trusted source ids: never dropped whole")
+    m.add_argument("--classes", required=True)
+    m.add_argument("--max-drop", type=float, default=0.3)
+    m.add_argument("--work-dir", default="data/noise")
     for p in (b, s):
         p.add_argument("--coco-dir", default="data/coco")
         p.add_argument("--raw-root", default="data/raw")
         p.add_argument("--work-dir", default="data/noise")
     args = ap.parse_args()
-    {"build": cmd_build, "score": cmd_score}[args.cmd](args)
+    {"build": cmd_build, "score": cmd_score, "impact": cmd_impact}[args.cmd](args)
 
 
 if __name__ == "__main__":
