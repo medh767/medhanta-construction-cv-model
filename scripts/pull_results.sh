@@ -39,6 +39,8 @@ MIN_FREE_GB=${MIN_FREE_GB:-25}
 mkdir -p "$DEST"
 SSH="ssh -p $PORT -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30"
 now() { date -u +%FT%TZ; }
+SRC="$HOST:$REMOTE"
+[[ "$HOST" == "--local" ]] && SRC=$REMOTE   # tests only: REMOTE_WS is a local folder
 
 rs() {  # rs <rsync args...>: small files only, keep going on vanished files
   rsync -a --prune-empty-dirs --partial -e "$SSH" "$@"
@@ -48,12 +50,17 @@ rs() {  # rs <rsync args...>: small files only, keep going on vanished files
 }
 
 echo "$(now) pull $HOST:$PORT -> $DEST"
-if ! $SSH "$HOST" true 2>/dev/null; then
+if [[ "$HOST" != "--local" ]] && ! $SSH "$HOST" true 2>/dev/null; then
   echo "$(now) GPU box not reachable"
   echo "$(now) GPU box $HOST port $PORT not reachable (stopped, deleted, or network)" > "$DEST/UNREACHABLE"
   exit 0
 fi
 rm -f "$DEST/UNREACHABLE"
+
+# ---- markers: delete the local copies first (rsync has no --delete here), so a marker the box
+# removed (PREFLIGHT_READY after GO, RUN_FAILED after a restart) cannot mask newer alerts (re-check B1);
+# the ones that still exist on the box come straight back with the next rsync
+rm -f "$DEST/runs/"{PREFLIGHT_READY,NOISE_DECISION_NEEDED,RUN_DONE,RUN_FAILED,GO,RECHECK,ABORT,NOISE_ACCEPT,NOISE_IGNORE}
 
 # ---- runs/ (no images except the audit contact sheets; no checkpoints except below)
 rs --include='*/' \
@@ -64,7 +71,7 @@ rs --include='*/' \
    --include='*.json' --include='*.txt' --include='*.csv' --include='*.yaml' \
    --include='final/model.pth' --include='final/*.onnx' --include='final/*.onnx.data' \
    --include='crops_*/best.pt' \
-   --exclude='*' "$HOST:$REMOTE/runs/" "$DEST/runs/"
+   --exclude='*' "$SRC/runs/" "$DEST/runs/"
 
 # ---- resume points of the long trainings, hourly (large files), only with room on this disk
 stamp=$DEST/.last_ckpt_pull
@@ -72,7 +79,7 @@ free_gb=$(df -BG --output=avail "$DEST" | tail -1 | tr -dc 0-9)
 if [[ ! -f "$stamp" || -n "$(find "$stamp" -mmin +55 2>/dev/null)" ]]; then
   if (( free_gb > MIN_FREE_GB )); then
     rs --include='rfdetr_l_1024/' --include='rfdetr_l_1024_refine/' --include='rfdetr_l_1024*/last.ckpt' \
-       --exclude='*' "$HOST:$REMOTE/runs/" "$DEST/runs/"
+       --exclude='*' "$SRC/runs/" "$DEST/runs/"
   else
     echo "$(now) only ${free_gb} GB free here: last.ckpt not pulled"
   fi
@@ -86,7 +93,7 @@ rs --include='*/' \
    --include='base/**/_annotations.coco.json' --include='clean/**/_annotations.coco.json' \
    --include='refine/**/_annotations.coco.json' --include='*/split_report.json' \
    --include='noise/*/report.json' --include='noise/*/flagged.json' --include='noise/decision.json' \
-   --exclude='*' "$HOST:$REMOTE/eaacs-ppe/data/" "$DEST/data/"
+   --exclude='*' "$SRC/eaacs-ppe/data/" "$DEST/data/"
 
 # ---- alerts
 R=$DEST/runs
@@ -100,7 +107,7 @@ elif [[ -f "$R/PREFLIGHT_READY" ]]; then
   msg="WAITING AT THE GO GATE (no GPU work, box still paid):
 $(cat "$R/PREFLIGHT_READY")"
 elif [[ -f "$R/NOISE_DECISION_NEEDED" ]]; then
-  msg="WAITING: the noise check would remove > 30% of a class. See $R/NOISE_DECISION_NEEDED; then on the box: touch /workspace/runs/NOISE_ACCEPT or NOISE_IGNORE"
+  msg="WAITING: the noise check would remove > 15% of a class. See $R/NOISE_DECISION_NEEDED; then on the box: touch /workspace/runs/NOISE_ACCEPT or NOISE_IGNORE"
 else
   for f in HEARTBEAT run_large.log; do
     if [[ -f "$R/$f" && -n "$(find "$R/$f" -mmin +"$STALE_MIN" 2>/dev/null)" ]]; then
