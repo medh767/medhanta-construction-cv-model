@@ -182,7 +182,7 @@ def cmd_calibrate(args: argparse.Namespace) -> None:
     per_class: dict[str, list[tuple[float, bool]]] = defaultdict(list)
     n_gt: dict[str, int] = defaultdict(int)
     id_to_name = {v: k for k, v in ids.items()}
-    for img in d["images"]:
+    for img in d["images"][: args.max_images or None]:
         dets = _predict(model, work / img["file_name"], threshold=args.low)
         names = dets.data.get("class_name")
         used = set()
@@ -239,6 +239,8 @@ def cmd_apply(args: argparse.Namespace) -> None:
         if args.only_sources and d["images"] and d["images"][0].get("source_id") not in args.only_sources:
             continue
         targets = [i for i in d["images"] if not want <= effective_labelled(i, limits)]
+        if args.max_images:
+            targets = targets[: args.max_images]  # smoke stage only
         if not targets:
             continue
         next_id = max((a["id"] for a in d["annotations"]), default=0) + 1
@@ -298,6 +300,7 @@ def main() -> None:
     p.add_argument("--thresholds", default=None, help="output json (default: next to the weights)")
     p.add_argument("--target-precision", type=float, default=0.95)
     p.add_argument("--low", type=float, default=0.3)
+    p.add_argument("--max-images", type=int, default=0, help="smoke stage: only the first N valid images")
     p = sub.add_parser("apply", parents=[common])
     p.add_argument("--weights", required=True)
     p.add_argument("--high", type=float, default=0.7, help="used only when thresholds.json is missing")
@@ -308,6 +311,7 @@ def main() -> None:
                    help="probation limits as in merge_and_split.py: other classes count as unlabelled")
     p.add_argument("--out-dir", default=None,
                    help="write <id>.pseudo.json here (default --coco-dir); reads an earlier one from here")
+    p.add_argument("--max-images", type=int, default=0, help="smoke stage: only the first N target images per source")
     args = ap.parse_args()
     {"teacher-data": cmd_teacher_data, "calibrate": cmd_calibrate, "apply": cmd_apply}[args.cmd](args)
 

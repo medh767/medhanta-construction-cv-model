@@ -51,7 +51,8 @@ class TestApplyWithProbationLimits(unittest.TestCase):
             ])
             args = pl.argparse.Namespace(group="helmet", coco_dir=str(coco), raw_root=td, work_dir=td,
                                          weights="w.pth", thresholds=str(thr), high=0.7, low=0.3, only_sources=None,
-                                         source_classes="probation:safety_shoes+improper_footwear", out_dir=None)
+                                         source_classes="probation:safety_shoes+improper_footwear", out_dir=None,
+                                         max_images=0)
             pl.cmd_apply(args)
             d = json.loads((coco / "probation.pseudo.json").read_text())
             pseudo = [a for a in d["annotations"] if a.get("pseudo")]
@@ -69,7 +70,8 @@ class TestApplyWithProbationLimits(unittest.TestCase):
             pl._predict = lambda *a, **k: FakeDets([("helmet", [1, 1, 9, 9], 0.99)])
             args = pl.argparse.Namespace(group="helmet", coco_dir=str(coco), raw_root=td, work_dir=td,
                                          weights="w.pth", thresholds=str(Path(td) / "none.json"), high=0.7, low=0.3,
-                                         only_sources=None, source_classes="", out_dir=str(Path(td) / "refine"))
+                                         only_sources=None, source_classes="", out_dir=str(Path(td) / "refine"),
+                                         max_images=0)
             pl.cmd_apply(args)
             self.assertFalse((Path(td) / "refine" / "trusted.pseudo.json").exists())
 

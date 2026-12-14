@@ -4,6 +4,7 @@
 #
 #   bash runpod/run_large.sh              # run every stage not done yet (rerun = continue)
 #   RECHECK=1 bash runpod/run_large.sh    # after a preflight failure was fixed: redo convert..preflight
+#   LINK_DIST=8 RECHECK=1 bash ...        # if preflight says cross-source linking moved too much to test
 #   POC=0 bash runpod/run_large.sh        # all classes instead of the 4-item entry-gate POC
 #   WITH_YOLO=1 bash runpod/run_large.sh  # YOLO26-L comparison at the end (owner 14 Dec 2026: left out)
 #
@@ -18,20 +19,23 @@
 #                class list + 100-box contact sheets per source x class (R3)    [CPU]
 #   split        first merge, human labels only -> data/base + data/split_map.json (R6)
 #   preflight    hard failures: missing / non-commercial source, unmapped classes, Ultralytics
-#                licence text, too few train boxes (R5)
+#                licence text, too few train boxes, train share < 70% after linking (R5, B3)
 #   smoke        Large@1024, 300 images, 1 epoch, batch 16, predict, evaluate, ONNX export;
-#                measured speed -> runs/smoke/estimate.txt (R9)
+#                measured speed -> runs/smoke/estimate.txt (R9); then, on small inputs, every
+#                later script once: pseudo-labels, clean merge, select / thresholds / report,
+#                crops (re-check S2)
 #   go           PAUSE: writes runs/PREFLIGHT_READY and waits for runs/GO (no GPU work meanwhile)
 #   noise        footwear + gloves noise check, 2-fold CV, Medium@1024 (R5)
-#   noise_gate   stop and wait if the verdicts would remove > 30% of any POC class (R5)
+#   noise_gate   stop and wait if the verdicts would remove > 15% of any POC class (R5, S3)
 #   teacher_*    helmet, vest, footwear, gloves teachers (Medium@1024, 15 epochs) + calibrate + apply;
-#                person from the stock COCO RF-DETR Large (R1)
+#                person from the stock COCO RF-DETR Large (R1); a teacher that finds almost
+#                nothing at precision 0.95 stops the run (S1)
 #   clean        data/clean: pseudo-labels, same split map, --blank-ignore, rare-class repeats (R1, O3)
 #   large        RF-DETR Large@1024, 50 epochs, cosine, batch 16, EMA, mild aug, no early stop (R2, O4)
 #   select_main  best of best_total / best_ema / last_ema on valid by evaluate.py (R7)
 #   refine       student relabels, 15 epochs at low LR, same split map (O5); select again
 #   final        thresholds on valid (precision >= 0.95), test report with 95% CI, flip-TTA check (R7, O6)
-#   export       ONNX at 1024, ONNX-vs-torch AP check, CPU latency (R7)
+#   export       ONNX at 1024, ONNX-vs-torch AP check (report only), CPU latency (R7, B4)
 #   crops        feet / hands crop classifiers (eva02_small, MIT) + per-person scores (O2)
 #   yolo         only with WITH_YOLO=1 (comparison, AGPL; scored by evaluate.py)
 #
@@ -50,6 +54,8 @@ LOG=$RUNS/run_large.log
 POC=${POC:-1}
 WITH_YOLO=${WITH_YOLO:-0}
 PRICE=${PRICE:-0.78}
+LINK_DIST=${LINK_DIST:-10}   # pHash distance that links images across sources into one split (B3)
+MAX_NOISE_DROP=${MAX_NOISE_DROP:-0.15}
 
 # ---- dataset choice (owner 14 Dec 2026; configs/sources.yaml) ----
 CORE_SOURCES="ultralytics_construction_ppe,hard_hat_workers,hf_keremberke_hardhat,kaggle_css_snehilsanyal"
@@ -91,7 +97,7 @@ MAIN_PID=$$
   done ) &
 HB_PID=$!
 
-echo "== run_large.sh start $(date -u +%F' '%H:%M) UTC, code $(git rev-parse --short HEAD), POC=$POC"
+echo "== run_large.sh start $(date -u +%F' '%H:%M) UTC, code $(git rev-parse --short HEAD), POC=$POC, LINK_DIST=$LINK_DIST"
 git rev-parse HEAD > "$RUNS/code_version.txt"
 pip freeze > "$RUNS/pip_freeze.txt"
 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader > "$RUNS/gpu.txt" || true
@@ -101,7 +107,7 @@ if [[ "${RECHECK:-0}" == "1" ]]; then
   rm -f "$STAGES"/{convert,audit,split,preflight}.done
 fi
 
-MERGE_COMMON=(--commercial-only --split-map data/split_map.json)
+MERGE_COMMON=(--commercial-only --split-map data/split_map.json --link-dist "$LINK_DIST")
 [[ "$POC" == "1" ]] && MERGE_COMMON+=(--sources "$POC_SOURCES" --keep-classes "$KEEP" --source-classes "$SOURCE_CLASSES")
 
 stage download   do_download
@@ -243,8 +249,41 @@ do_smoke() {
   python train/export_onnx.py --weights "$w" --out runs/smoke/onnx --resolution 1024
   python eval/evaluate.py detector --gt data/smoke/test/_annotations.coco.json \
     --weights "$(cat runs/smoke/onnx/onnx_path.txt)" --out runs/smoke/eval_onnx --slice-by
+  smoke_later_stages "$w"
   python scripts/estimate_hours.py --smoke runs/smoke --base data/base --price "$PRICE" --probation "$PROBATION" \
     --repeat-classes "$REPEAT"
+}
+
+smoke_later_stages() {  # re-check S2: every script that only runs after GO, once, on small inputs (~5 min)
+  local w=$1 S=runs/smoke r
+  rm -rf data/smoke_teacher data/smoke_coco data/smoke_merge data/smoke_crops
+  echo "-- smoke: pseudo-labels (gloves group, 50 valid / 10 target images per source)"
+  python scripts/pseudo_label.py teacher-data --group gloves --split-map data/split_map.json --work-dir data/smoke_teacher
+  python scripts/pseudo_label.py calibrate --group gloves --work-dir data/smoke_teacher --weights "$w" \
+    --thresholds "$S/pseudo/thresholds.json" --max-images 50
+  python scripts/pseudo_label.py apply --group gloves --weights "$w" --thresholds "$S/pseudo/thresholds.json" \
+    --source-classes "$SOURCE_CLASSES" --out-dir data/smoke_coco --max-images 10
+  echo "-- smoke: clean merge (pseudo-dir, blank-ignore, repeats)"
+  python scripts/merge_and_split.py --out data/smoke_merge --pseudo-dir data/smoke_coco --blank-ignore \
+    --repeat-classes "$REPEAT" "${MERGE_COMMON[@]}"
+  cp data/smoke_merge/split_report.json "$S/merge_split_report.json"
+  echo "-- smoke: select, thresholds, report"
+  python eval/evaluate.py select --gt data/smoke/valid/_annotations.coco.json --classes "$EVAL_CLASSES" \
+    --out "$S/select" --weights "$w"
+  python eval/evaluate.py thresholds --gt data/smoke/valid/_annotations.coco.json \
+    --pred "$(python -c "import json,sys; print(json.load(open(sys.argv[1]))['best']['dir'])" "$S/select/selection.json")/results.json" \
+    --classes "$EVAL_CLASSES" --out "$S/thresholds.json"
+  python eval/evaluate.py report --gt data/smoke/test/_annotations.coco.json --pred "$S/eval/results.json" \
+    --thresholds "$S/thresholds.json" --classes "$EVAL_CLASSES" --boot 100 --out "$S/operating_point.json"
+  echo "-- smoke: crops (feet, hands; 1 epoch)"
+  python scripts/make_crops.py --merged data/smoke --mode box --regions feet hands --out data/smoke_crops
+  for r in feet hands; do
+    python train/train_crop_classifiers.py --region "$r" --crops data/smoke_crops --output "$S/crops_$r" \
+      --backbone eva02_small_patch14_336.mim_in22k_ft_in1k --epochs 1 --workers 12
+    python eval/eval_crops.py --region "$r" --crops data/smoke_crops --weights "$S/crops_$r/best.pt" \
+      --gt data/smoke/test/_annotations.coco.json --det "$S/eval/results.json" --out "$S/crops_$r.json"
+  done
+  rm -rf data/smoke_teacher data/smoke_coco data/smoke_merge data/smoke_crops
 }
 
 write_ready() {
@@ -327,12 +366,12 @@ EOF
 do_noise_gate() {
   local rc=0
   python scripts/noise_check.py impact --base data/base --core "$CORE_SOURCES" --classes "$EVAL_CLASSES" \
-    --max-drop 0.3 || rc=$?
+    --max-drop "$MAX_NOISE_DROP" || rc=$?
   [[ $rc -eq 0 ]] && return 0
   [[ $rc -ne 3 ]] && return $rc
   cp data/noise/decision.json "$RUNS/NOISE_DECISION_NEEDED"
   GOT=""
-  wait_for "noise verdicts would remove > 30% of a class (runs/NOISE_DECISION_NEEDED): touch $RUNS/NOISE_ACCEPT (use them) or $RUNS/NOISE_IGNORE (keep all data)" \
+  wait_for "noise verdicts would remove > ${MAX_NOISE_DROP} of a class (runs/NOISE_DECISION_NEEDED): touch $RUNS/NOISE_ACCEPT (use them) or $RUNS/NOISE_IGNORE (keep all data)" \
     NOISE_ACCEPT NOISE_IGNORE
   if [[ "$GOT" == "NOISE_IGNORE" ]]; then
     python - <<'EOF'
@@ -359,6 +398,15 @@ load_noise_decision() {  # NOISE_EXCL (comma list) and DROP_ARGS (--drop-list ..
 }
 
 # ------------------------------------------------------------------ teachers + pseudo-labels (R1)
+teacher_alive() {  # S1: stop when no class of the teacher reaches recall 0.2 at precision 0.95
+  python - "$2" <<'EOF' || { echo "!! teacher $1 finds almost nothing at precision 0.95 (see $2): stopping"; return 1; }
+import json, sys
+t = json.load(open(sys.argv[1]))
+print("teacher recall at precision 0.95:", {k: v["recall_at_high"] for k, v in t.items()})
+sys.exit(0 if any(v["recall_at_high"] >= 0.2 for v in t.values()) else 1)
+EOF
+}
+
 teacher_one() {
   local g=$1 excl=$NOISE_EXCL w
   if [[ "$g" != "footwear" && "$g" != "gloves" && -n "$PROBATION" ]]; then
@@ -369,6 +417,7 @@ teacher_one() {
   train "data/teacher/$g" "$RUNS/teacher_$g" --variant medium --resolution 1024 --epochs 15
   w=$(best_ckpt "$RUNS/teacher_$g")
   python scripts/pseudo_label.py calibrate --group "$g" --weights "$w" --thresholds "$RUNS/teacher_$g/thresholds.json"
+  teacher_alive "$g" "$RUNS/teacher_$g/thresholds.json"
   python scripts/pseudo_label.py apply --group "$g" --weights "$w" --thresholds "$RUNS/teacher_$g/thresholds.json" \
     --source-classes "$SOURCE_CLASSES"
 }
@@ -378,6 +427,7 @@ teacher_person() {  # stock COCO RF-DETR Large (Apache-2.0): no training, calibr
     ${NOISE_EXCL:+--exclude-sources "$NOISE_EXCL"} "${DROP_ARGS[@]}"
   python scripts/pseudo_label.py calibrate --group person --weights coco:large \
     --thresholds "$RUNS/teacher_person/thresholds.json"
+  teacher_alive person "$RUNS/teacher_person/thresholds.json"
   python scripts/pseudo_label.py apply --group person --weights coco:large \
     --thresholds "$RUNS/teacher_person/thresholds.json" --source-classes "$SOURCE_CLASSES"
 }
@@ -464,7 +514,8 @@ do_export() {
   python eval/evaluate.py detector --gt data/clean/test/_annotations.coco.json --weights "$onnx" \
     --out "$F/test_onnx" --slice-by
   python eval/evaluate.py compare --a "$F/test/detector_report.json" --b "$F/test_onnx/detector_report.json" \
-    --classes "$EVAL_CLASSES" --tol 0.005 --out "$F/onnx_check.json"
+    --classes "$EVAL_CLASSES" --tol 0.005 --out "$F/onnx_check.json" \
+    || echo "!! ONNX and torch differ by more than 0.5 point: see $F/onnx_check.json (report only)"
   python eval/evaluate.py latency --weights "$onnx" --gt data/clean/test/_annotations.coco.json --n 50 --threads 8 \
     --out "$F/cpu_latency.json" || echo "!! CPU latency measurement failed (report only)"
 }

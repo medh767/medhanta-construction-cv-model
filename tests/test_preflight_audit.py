@@ -70,6 +70,20 @@ class TestPreflightSources(unittest.TestCase):
         self.assertIn("improper_footwear", fails[0])
         self.assertEqual(pre.check_floors({}, {"gloves": 2000}), ["gloves: 0 train boxes < floor 2000"])
 
+    def test_split_share(self):  # re-check B3
+        rep = {"train": {"images": 800}, "valid": {"images": 100}, "test": {"images": 100},
+               "links": {"link_groups": 5, "sites_moved": 2}}
+        fails, line = pre.check_split_share(rep)
+        self.assertEqual(fails, [])
+        self.assertIn("train share 0.80", line)
+        self.assertIn("sites_moved", line)
+        rep["train"]["images"] = 400
+        rep["test"]["images"] = 500
+        fails, _ = pre.check_split_share(rep)
+        self.assertEqual(len(fails), 1)
+        self.assertIn("LINK_DIST", fails[0])
+        self.assertEqual(len(pre.check_split_share({})[0]), 1)  # empty report: train share 0
+
 
 class TestLicenceDownload(unittest.TestCase):
     def _folder(self, files):

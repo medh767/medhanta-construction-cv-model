@@ -116,6 +116,21 @@ def check_floors(train_counts: dict[str, int], floors: dict[str, int]) -> list[s
             for name, floor in floors.items() if train_counts.get(name, 0) < floor]
 
 
+def check_split_share(report: dict, min_train: float = 0.70) -> tuple[list[str], str]:
+    """Re-check B3: cross-source linking (pHash, transitive) may move whole groups to test.
+    Returns (failures, one summary line) from data/base/split_report.json."""
+    n = {sp: int((report.get(sp) or {}).get("images", 0)) for sp in SPLITS}
+    total = sum(n.values())
+    share = n["train"] / total if total else 0.0
+    links = report.get("links")
+    line = f"split images {n}, train share {share:.2f}, cross-source links {links}"
+    fails = []
+    if share < min_train:
+        fails.append(f"train share {share:.2f} < {min_train:.2f}: cross-source linking moved too much "
+                     f"({links}); rerun with a smaller link distance: LINK_DIST=8 (or 6) RECHECK=1 bash runpod/run_large.sh")
+    return fails, line
+
+
 def roboflow_versions(raw_root: Path, sources: list[str]) -> dict[str, dict]:
     out = {}
     for sid in sources:
@@ -138,6 +153,7 @@ def main() -> None:
     ap.add_argument("--licence-ids", default="ultralytics_construction_ppe",
                     help="downloads whose LICENSE / README is read again here, whatever sources.yaml says")
     ap.add_argument("--base", default="data/base")
+    ap.add_argument("--min-train-share", type=float, default=0.70)
     ap.add_argument("--coco-dir", default="data/coco")
     ap.add_argument("--reports-dir", default="data/coco_reports")
     ap.add_argument("--raw-root", default="data/raw")
@@ -169,6 +185,13 @@ def main() -> None:
         fails.append(f"no first merge at {args.base} (stage split)")
     else:
         fails += check_floors(splits["train"], floors)
+    split_line = "no split_report.json"
+    rep_f = Path(args.base) / "split_report.json"
+    if rep_f.exists():
+        f2, split_line = check_split_share(json.loads(rep_f.read_text()), args.min_train_share)
+        fails += f2
+    elif "train" in splits:
+        fails.append(f"no {rep_f} (stage split)")
     versions = roboflow_versions(raw_root, sources)
 
     out = Path(args.out)
@@ -176,7 +199,7 @@ def main() -> None:
     (out / "roboflow_versions.json").write_text(json.dumps(versions, indent=2))
     res = {"ok": not fails, "failures": fails, "warnings": warns, "floors": floors, "sources": info,
            "licences": licences, "boxes_per_source": table, "boxes_per_split": splits,
-           "roboflow_versions": versions}
+           "roboflow_versions": versions, "split": split_line}
     (out / "preflight.json").write_text(json.dumps(res, indent=1, default=str))
     classes = sorted({c for t in table.values() for c in t}, key=lambda n: cc.name_to_id[n])
     lines = ["PREFLIGHT " + ("OK" if not fails else "FAILED"), ""]
@@ -189,6 +212,7 @@ def main() -> None:
     for sp, row in splits.items():
         lines.append(f"  {sp:6s} images {row.get('_images', 0):6d}  " +
                      "  ".join(f"{c} {n}" for c, n in row.items() if c != "_images"))
+    lines += ["", split_line]
     lines += ["", "Floors (train boxes): " + ", ".join(f"{k} >= {v}" for k, v in floors.items())]
     for sid, v in licences.items():
         lines.append(f"Licence read from the {sid} download: {v.get('licence_short') or 'NOT OK'} "
