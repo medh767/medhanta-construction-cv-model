@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# One-time setup of a RunPod GPU pod (also fine on any Ubuntu + NVIDIA machine).
+# One-time setup of the GPU machine (Hostinger GPU plain Ubuntu 24.04, RunPod, any Ubuntu + NVIDIA).
 #
-# Pod: template "RunPod PyTorch 2.x" (Python 3.10+, CUDA 12), a Network Volume
-# mounted at /workspace (150 GB) so data and runs survive pod restarts.
+# Checks first (review R8): NVIDIA driver >= 570 (Blackwell cards such as the RTX PRO 6000 need it
+# with the CUDA 12.8 torch build); stops otherwise, before anything is installed or paid for.
+# Adds a 16 GB swap file when the machine has no swap: 12 data workers with 1184 px batches can
+# touch the 32 GB RAM limit, and one OOM-killed worker ends the run.
 #
 # Keys: create /workspace/.env first (the web terminal: `nano /workspace/.env`),
 # then `chmod 600 /workspace/.env`. Lines like:
@@ -12,16 +14,41 @@
 #   HF_TOKEN=...            (optional)
 # This script never prints them.
 #
-# Run:  bash setup.sh            (setup + download no-account and keyed sources)
-#       bash setup.sh --no-data  (setup only)
+# Run:  bash setup.sh   (setup only; the data is downloaded by runpod/run_large.sh; --no-data is accepted)
 set -euo pipefail
 
 WS=/workspace
 REPO_URL="${REPO_URL:-https://github.com/medh767/medhanta-construction-cv-model.git}"
 REPO_DIR="$WS/eaacs-ppe"
 VENV="$WS/venv"
-GET_DATA=1
-[[ "${1:-}" == "--no-data" ]] && GET_DATA=0
+MIN_DRIVER=570
+SWAP_GB=16
+
+echo "== NVIDIA driver (need >= $MIN_DRIVER)"
+command -v nvidia-smi >/dev/null || { echo "!! no NVIDIA driver (nvidia-smi missing): pick an OS image with NVIDIA drivers"; exit 1; }
+drv=$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1 | tr -d ' ')
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+if [[ -z "$drv" || "${drv%%.*}" -lt "$MIN_DRIVER" ]]; then
+  echo "!! NVIDIA driver ${drv:-unknown} is older than $MIN_DRIVER: install a newer driver (or pick another image) first"
+  exit 1
+fi
+
+echo "== swap"
+if [[ -z "$(swapon --show --noheadings 2>/dev/null)" ]]; then
+  if [[ ! -f /swapfile ]]; then
+    fallocate -l "${SWAP_GB}G" /swapfile 2>/dev/null || dd if=/dev/zero of=/swapfile bs=1M count=$((SWAP_GB * 1024)) status=none
+    chmod 600 /swapfile
+    mkswap /swapfile >/dev/null
+  fi
+  if swapon /swapfile 2>/dev/null; then
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    echo "swap on: $(swapon --show --noheadings)"
+  else
+    echo "!! could not turn on swap (container?): the run continues without it; keep --num-workers at 12"
+  fi
+else
+  echo "swap already on: $(swapon --show --noheadings | tr '\n' ' ')"
+fi
 
 if [[ -f "$WS/.env" ]]; then
   chmod 600 "$WS/.env"
@@ -56,16 +83,19 @@ if [[ ! -d "$VENV" ]]; then
 fi
 . "$VENV/bin/activate"
 pip install -q --upgrade pip
-command -v nvidia-smi >/dev/null || { echo "!! no NVIDIA driver (nvidia-smi missing): pick an OS image with NVIDIA drivers"; exit 1; }
 if ! python -c "import torch" 2>/dev/null; then
   # plain Ubuntu (e.g. Hostinger GPU): CUDA 12.8 build, needed for Blackwell cards (RTX PRO 6000, RTX 5090, B200)
   pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cu128
 fi
 pip install -q -r "$REPO_DIR/requirements.txt"
 python - <<'EOF'
+import sys
+from importlib.metadata import version
 import torch
-print("torch", torch.__version__, "cuda", torch.cuda.is_available(),
-      torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
+ok = torch.cuda.is_available()
+print("torch", torch.__version__, "cuda", ok, torch.cuda.get_device_name(0) if ok else "", "| rfdetr", version("rfdetr"))
+if not ok:
+    sys.exit("!! torch cannot see the GPU: check the driver and the CUDA 12.8 torch build")
 EOF
 
 echo "== data folders on the volume"
@@ -73,17 +103,9 @@ mkdir -p "$WS/data/raw" "$WS/data/coco" "$WS/runs"
 ln -sfn "$WS/data" "$REPO_DIR/data"
 ln -sfn "$WS/runs" "$REPO_DIR/runs"
 
-if [[ "$GET_DATA" == "1" ]]; then
-  echo "== downloads (product sources; keyed ones are skipped if the key is missing)"
-  cd "$REPO_DIR"
-  python scripts/download_all.py --use product
-fi
-
 cat <<EOF
 
-Setup done. Next (see README "Run on RunPod"):
-  . $VENV/bin/activate && cd $REPO_DIR
-  python scripts/convert_to_coco.py --all
-  python scripts/merge_and_split.py --out data/merged --commercial-only
-  python train/train_rfdetr.py --data data/merged --output runs/smoke --epochs 1 --variant small --resolution 512
+Setup done. Next (README "Run on the GPU box"):
+  tmux new -s work
+  bash $REPO_DIR/runpod/run_large.sh
 EOF
