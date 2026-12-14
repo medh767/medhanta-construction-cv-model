@@ -56,6 +56,14 @@ WITH_YOLO=${WITH_YOLO:-0}
 PRICE=${PRICE:-0.78}
 LINK_DIST=${LINK_DIST:-6}   # pHash distance that links images across sources into one split (B3)
 MAX_NOISE_DROP=${MAX_NOISE_DROP:-0.15}
+# Plan knobs (owner 14 Dec 2026 chose "B + helmet trim" after the smoke stage measured 4.3 img/s on an
+# RTX 5090): defaults below are the full reviewed plan; the README shows the B values.
+SKIP_NOISE=${SKIP_NOISE:-0}            # 1 = no noise check (labels checked by eye on the audit sheets)
+TEACHER_RES=${TEACHER_RES:-1024}
+TEACHER_EPOCHS=${TEACHER_EPOCHS:-15}
+LARGE_EPOCHS=${LARGE_EPOCHS:-50}
+REFINE_EPOCHS=${REFINE_EPOCHS:-15}     # 0 = no refinement pass
+TRAIN_CAP=${TRAIN_CAP:-}               # e.g. hf_keremberke_hardhat:4000 (train images per source)
 
 # ---- dataset choice (owner 14 Dec 2026; configs/sources.yaml) ----
 CORE_SOURCES="ultralytics_construction_ppe,hard_hat_workers,hf_keremberke_hardhat,kaggle_css_snehilsanyal"
@@ -108,6 +116,7 @@ if [[ "${RECHECK:-0}" == "1" ]]; then
 fi
 
 MERGE_COMMON=(--commercial-only --split-map data/split_map.json --link-dist "$LINK_DIST")
+[[ -n "$TRAIN_CAP" ]] && MERGE_COMMON+=(--max-train "$TRAIN_CAP")
 [[ "$POC" == "1" ]] && MERGE_COMMON+=(--sources "$POC_SOURCES" --keep-classes "$KEEP" --source-classes "$SOURCE_CLASSES")
 
 stage download   do_download
@@ -118,15 +127,17 @@ stage split      do_split
 stage preflight  do_preflight
 stage smoke      do_smoke
 stage go         do_gate
-stage noise      do_noise
-stage noise_gate do_noise_gate
+if [[ "$SKIP_NOISE" != "1" ]]; then
+  stage noise      do_noise
+  stage noise_gate do_noise_gate
+fi
 load_noise_decision
 for g in $TEACHER_GROUPS; do stage "teacher_$g" teacher_one "$g"; done
 stage teacher_person teacher_person
 stage clean       do_clean
 stage large       do_large
 stage select_main do_select_main
-stage refine      do_refine
+if [[ "$REFINE_EPOCHS" != "0" ]]; then stage refine do_refine; fi
 stage final       do_final
 stage export      do_export
 stage crops       do_crops
@@ -414,7 +425,7 @@ teacher_one() {
   fi
   python scripts/pseudo_label.py teacher-data --group "$g" --split-map data/split_map.json \
     ${excl:+--exclude-sources "$excl"} "${DROP_ARGS[@]}"
-  train "data/teacher/$g" "$RUNS/teacher_$g" --variant medium --resolution 1024 --epochs 15
+  train "data/teacher/$g" "$RUNS/teacher_$g" --variant medium --resolution "$TEACHER_RES" --epochs "$TEACHER_EPOCHS"
   w=$(best_ckpt "$RUNS/teacher_$g")
   python scripts/pseudo_label.py calibrate --group "$g" --weights "$w" --thresholds "$RUNS/teacher_$g/thresholds.json"
   teacher_alive "$g" "$RUNS/teacher_$g/thresholds.json"
@@ -440,7 +451,7 @@ do_clean() {
 }
 
 # ------------------------------------------------------------------ main model (R2, O4, O5, R7)
-do_large() { train data/clean "$RUNS/rfdetr_l_1024" --variant large --resolution 1024 --epochs 50; }
+do_large() { train data/clean "$RUNS/rfdetr_l_1024" --variant large --resolution 1024 --epochs "$LARGE_EPOCHS"; }
 
 candidates() { echo "$1/checkpoint_best_total.pth $1/checkpoint_best_ema.pth $1/last_ema.pth"; }
 
@@ -461,7 +472,7 @@ do_refine() {  # O5: the student relabels the unlabelled classes, then 15 epochs
   done
   python scripts/merge_and_split.py --out data/refine --pseudo-dir data/coco_refine --blank-ignore \
     --repeat-classes "$REPEAT" "${MERGE_COMMON[@]}" ${NOISE_EXCL:+--exclude-sources "$NOISE_EXCL"} "${DROP_ARGS[@]}"
-  train data/refine "$RUNS/rfdetr_l_1024_refine" --variant large --resolution 1024 --epochs 15 \
+  train data/refine "$RUNS/rfdetr_l_1024_refine" --variant large --resolution 1024 --epochs "$REFINE_EPOCHS" \
     --lr 2e-5 --lr-encoder 3e-5 --warmup-epochs 0 --pretrain-weights "$w"
   # final choice on the same valid images (data/clean/valid): the main pick vs the refined checkpoints
   python eval/evaluate.py select --gt data/clean/valid/_annotations.coco.json --classes "$EVAL_CLASSES" \

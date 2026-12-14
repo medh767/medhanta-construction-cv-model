@@ -192,3 +192,10 @@ python -m unittest discover -s tests -v     # pure-Python tests, no GPU or big l
 Keep the effective batch at 16 (the learning rate is set for it):
 `BATCH=8 ACCUM=2 bash /workspace/eaacs-ppe/runpod/run_large.sh` (or `BATCH=4 ACCUM=4`).
 The smoke stage shows whether it fits before any long run.
+
+### Plan B + helmet trim (owner choice, 14 Dec 2026)
+
+The smoke stage measured 4.3 img/s for Large@1024 on an RTX 5090 (full plan ~130 h). The run uses:
+`BATCH=8 ACCUM=2 SKIP_NOISE=1 TEACHER_RES=640 TEACHER_EPOCHS=10 LARGE_EPOCHS=30 REFINE_EPOCHS=8 TRAIN_CAP=hf_keremberke_hardhat:4000 bash runpod/run_large.sh`
+(~45 h estimate). Method unchanged except: no noise check (labels checked by eye on the audit sheets),
+lighter teachers, 30 + 8 epochs, and at most 4,000 train images from the helmet-only source.

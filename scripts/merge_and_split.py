@@ -169,6 +169,34 @@ def thin_cluster(order: list[str], hashes: dict[str, int], max_dist: int) -> set
     return drop
 
 
+def parse_caps(text: str) -> dict[str, int]:
+    """'srcA:4000,srcB:500' -> {'srcA': 4000, 'srcB': 500}."""
+    out: dict[str, int] = {}
+    for part in [x for x in (text or "").split(",") if x.strip()]:
+        sid, n = part.rsplit(":", 1)
+        out[sid.strip()] = int(n)
+    return out
+
+
+def cap_train_images(images: list[dict], split_of_site: dict[str, str], caps: dict[str, int]) -> list[dict]:
+    """Keep at most caps[source] TRAIN images of a source (owner 14 Dec 2026: trim the redundant
+    helmet-only images to cut GPU time). Deterministic (sha1 of the file name), so every merge of a
+    run keeps the same images; valid/test and the split map are untouched."""
+    if not caps:
+        return images
+    import hashlib
+    ranked: dict[str, list[str]] = defaultdict(list)
+    for i in images:
+        if i.get("source_id") in caps and split_of_site.get(i["site_id"]) == "train":
+            ranked[i["source_id"]].append(i["file_name"])
+    drop: set[str] = set()
+    for sid, names in ranked.items():
+        names.sort(key=lambda n: hashlib.sha1(n.encode()).hexdigest())
+        drop.update(names[caps[sid]:])
+        print(f"train cap {sid}: {min(len(names), caps[sid])} of {len(names)} train images kept")
+    return [i for i in images if i["file_name"] not in drop]
+
+
 def _numpy():
     try:
         import numpy as np
@@ -388,6 +416,7 @@ def main() -> None:
     ap.add_argument("--out", required=True)
     ap.add_argument("--commercial-only", action="store_true", help="drop images with commercial_use_ok != yes")
     ap.add_argument("--exclude-sources", default="", help="comma list of source ids to leave out")
+    ap.add_argument("--max-train", default="", help="'src:N,...' keep at most N train images of a source")
     ap.add_argument("--drop-list", action="append", default=[],
                     help="json list of raw file_names to leave out (noise_check.py flagged.json); repeatable")
     ap.add_argument("--test-sources", default="", help="comma list: whole sources go to test")
@@ -538,7 +567,7 @@ def main() -> None:
         added = {s_: split_of_site[s_] for s_ in {i["site_id"] for i in images}}
         save_split_map(map_path, {**added, **fixed}, f"{out} ({len(added) - len(set(added) & set(fixed))} new sites)")
         print(f"split map: {len(fixed)} fixed sites reused, {len(set(added) - set(fixed))} added -> {map_path}")
-    images = kept_images
+    images = cap_train_images(kept_images, split_of_site, parse_caps(args.max_train))
 
     rare_ids = {cc.name_to_id[n] for n in args.repeat_classes.split(",") if n}
     rep: dict[str, int] = {}

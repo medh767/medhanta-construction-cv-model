@@ -56,3 +56,21 @@ class TestIgnoreMapping(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTrainCap(unittest.TestCase):
+    def test_cap_only_train_of_named_source(self):
+        imgs = [{"file_name": f"a{i}.jpg", "source_id": "A", "site_id": f"sa{i}"} for i in range(10)]
+        imgs += [{"file_name": "a_val.jpg", "source_id": "A", "site_id": "sv"},
+                 {"file_name": "b0.jpg", "source_id": "B", "site_id": "sb"}]
+        split = {f"sa{i}": "train" for i in range(10)} | {"sv": "valid", "sb": "train"}
+        out = m.cap_train_images(imgs, split, m.parse_caps("A:4"))
+        names = {i["file_name"] for i in out}
+        self.assertEqual(len([n for n in names if n.startswith("a") and n != "a_val.jpg"]), 4)
+        self.assertIn("a_val.jpg", names)
+        self.assertIn("b0.jpg", names)
+        self.assertEqual(out, m.cap_train_images(imgs, split, m.parse_caps("A:4")))  # deterministic
+
+    def test_no_caps(self):
+        imgs = [{"file_name": "x", "source_id": "A", "site_id": "s"}]
+        self.assertEqual(m.cap_train_images(imgs, {"s": "train"}, {}), imgs)
